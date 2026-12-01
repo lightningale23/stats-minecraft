@@ -1,12 +1,33 @@
-# Minecraft Speedrun Simulator
+# Any% Odds
 
-An arcade-style stats project. Each run goes through five random stages, and your
-finish time decides how many tickets you win. Everything is a static site (plain
-HTML/CSS/JS, no build step), so it runs on GitHub Pages.
+*A Minecraft speedrun where every split is a roll of the dice.*
 
-- `index.html`: the game
-- `stats.html`: Monte Carlo simulation, distributions, ticket odds, real-play data and CSV export
+An arcade stats project. A run goes through five random stages, each one a
+different probability distribution, and your finish time decides how many
+tickets you win. Everything is a static site (plain HTML/CSS/JS, no build
+step), so it runs on GitHub Pages.
+
+| Stage | What you do | The math on screen |
+|---|---|---|
+| World generation | Generate a 64-bit seed | `seed mod 4` picks the difficulty; overworld time ~ Normal |
+| Nether fortress | Strike each blaze | Binomial PMF, live P(pass \| rods so far) |
+| Bastion | Search, then raid | Probability tree with joint probabilities and E[time] |
+| Stronghold | Throw two eyes of ender | Triangulation map; travel time ~ Normal with z-score |
+| The End | Spin and stop the perch wheel | Discrete uniform, E[X], Var(X) |
+| Results | Collect tickets, enter your name | Your time on the reference bell curve, z, percentile, luck |
+
+A LiveSplit-style sidebar tracks each split against its expected value ("par")
+for your difficulty, forecasts your final time, and shows the payout table.
+
+## Files
+
+- `index.html`, `js/app.js`: the game
 - `js/sim.js`: **the whole probability model and every balancing number** (`CONFIG`)
+- `js/charts.js`: pixel-style SVG charts (bell curve, binomial, tree, map)
+- `js/sprites.js`: original pixel art and block textures, drawn in code
+- `js/sound.js`: chiptune sound effects (Web Audio, no files)
+- `js/storage.js`: local leaderboard and run history
+- `stats.html`, `js/stats.js`: Monte Carlo simulation, distributions, ticket odds, real-play data, CSV export
 - `tools/balance.js`: Node script that simulates 200k runs and prints the balance tables
 
 ## The model (all times in minutes)
@@ -78,6 +99,8 @@ as CSV to analyze real plays against the simulation.
 
 Settings → Pages → *Deploy from a branch* → pick the branch and `/ (root)`.
 The site will be at `https://<user>.github.io/stats-minecraft/`.
+
+Fan-made statistics project. Not affiliated with Mojang or Microsoft. All art is original and generated in code.
 
 ## Running locally
 

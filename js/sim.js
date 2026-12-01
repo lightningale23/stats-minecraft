@@ -172,10 +172,36 @@
     return rows;
   }
 
-  // Full run in one call (used by simulations).
-  function simulateRun(rng = Math.random, cfg = CONFIG, seed = null) {
-    const s = seed === null ? randomSeed() : seed;
-    const d = difficultyFromSeed(s);
+  // P(X >= k) for X ~ Binomial(n, p)
+  function binomAtLeast(n, p, k) {
+    if (k <= 0) return 1;
+    if (k > n) return 0;
+    let below = 0;
+    for (let i = 0; i < k; i++) below += binomPmf(n, p, i);
+    return 1 - below;
+  }
+  function binomPmf(n, p, k) {
+    let c = 1;
+    for (let i = 1; i <= k; i++) c = c * (n - k + i) / i;
+    return c * p ** k * (1 - p) ** (n - k);
+  }
+
+  // Expected time of each stage for a difficulty ("par" for the splits).
+  function expectedSplits(d, cfg = CONFIG) {
+    const f = cfg.fortress, b = cfg.bastion;
+    const pPass = binomAtLeast(f.blazes[d], f.rodChance, f.rodsNeeded);
+    const [lo, hi] = cfg.dragon.ranges[d];
+    return {
+      overworld: cfg.overworld.mean,
+      fortress: f.baseTime + (1 - pPass) * f.failPenalty[d],
+      bastion: b.baseTime + (1 - b.findChance) * b.noBastionPenalty + b.findChance * b.deathChance[d] * b.deathPenalty[d],
+      stronghold: cfg.stronghold.mean,
+      dragon: (lo + hi) / 2,
+    };
+  }
+
+  // One run at a fixed difficulty.
+  function runForDifficulty(d, rng = Math.random, cfg = CONFIG) {
     const stages = {
       overworld: stageOverworld(rng, cfg),
       fortress: stageFortress(d, rng, cfg),
@@ -184,7 +210,13 @@
       dragon: stageDragon(d, rng, cfg),
     };
     const total = Object.values(stages).reduce((t, st) => t + st.time, 0);
-    return { seed: s, difficulty: d, stages, total, ...ticketsFor(total, cfg) };
+    return { difficulty: d, stages, total, ...ticketsFor(total, cfg) };
+  }
+
+  // Full run in one call (used by simulations).
+  function simulateRun(rng = Math.random, cfg = CONFIG, seed = null) {
+    const s = seed === null ? randomSeed() : seed;
+    return { seed: s, ...runForDifficulty(difficultyFromSeed(s), rng, cfg) };
   }
 
   function formatTime(min) {
@@ -198,7 +230,8 @@
   const Sim = {
     DIFFICULTIES, CONFIG, normal, phi, randomSeed, difficultyFromSeed,
     stageOverworld, stageFortress, stageBastion, stageStronghold, stageDragon,
-    invPhi, ticketsFor, ticketChart, simulateRun, formatTime,
+    invPhi, ticketsFor, ticketChart, binomAtLeast, binomPmf, expectedSplits,
+    runForDifficulty, simulateRun, formatTime,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Sim;

@@ -3,46 +3,56 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Speedrun Simulator</title>
+  <title>Any% Odds</title>
+  <meta name="description" content="An arcade Minecraft speedrun where every split is a roll of the dice. Beat the bell curve, win tickets.">
+  <meta name="theme-color" content="#0b0b0e">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand">SPEEDRUN SIM</div>
-    <div class="hud">
-      <div class="hud-item"><span class="label">DIFFICULTY</span><span id="hud-diff" class="value">---</span></div>
-      <div class="hud-item"><span class="label">TIME</span><span id="hud-time" class="value timer">0:00.000</span></div>
+<body class="is-title">
+  <header class="hud">
+    <a class="hud-logo" href="./" aria-label="Any% Odds home"><canvas data-logo="line" data-block="4" aria-hidden="true"></canvas></a>
+    <div class="hud-diff" id="hud-diff"></div>
+    <div class="hud-right">
+      <div class="hud-timer" id="hud-time" aria-label="Run time">0:00.000</div>
+      <button class="hud-sound" id="sound" type="button" aria-pressed="false">SOUND</button>
     </div>
   </header>
 
-  <main class="layout">
-    <section class="screen" id="screen" aria-live="polite"></section>
+  <div class="app">
+    <main class="scene" id="scene" data-theme="title">
+      <canvas class="particles" id="particles" aria-hidden="true"></canvas>
+      <div class="scene-content" id="scene-content" aria-live="polite"></div>
+    </main>
 
-    <aside class="side">
-      <div class="panel">
-        <h2>RUN LOG</h2>
-        <ol id="log" class="log"></ol>
-      </div>
-      <div class="panel">
-        <h2>TICKET CHART</h2>
-        <table id="ticket-chart" class="chart"></table>
-      </div>
-      <div class="panel">
-        <h2>HIGH SCORES</h2>
-        <div class="tabs" id="lb-tabs"></div>
-        <ol id="leaderboard" class="leaderboard"></ol>
-      </div>
-      <nav class="links">
-        <a href="stats.html">STATS &amp; BALANCING</a>
-      </nav>
+    <aside class="side" aria-label="Run splits">
+      <section class="panel">
+        <div class="panel-head"><span>SPLITS</span><span class="panel-meta" id="par-total"></span></div>
+        <ol class="splits" id="splits"></ol>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><span>FORECAST</span><span class="panel-meta">E[final]</span></div>
+        <div class="forecast" id="forecast"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><span>PAYOUT</span><span class="panel-meta">N(&mu;, &sigma;&sup2;)</span></div>
+        <ol class="payout" id="payout"></ol>
+      </section>
     </aside>
-  </main>
+  </div>
+
+  <footer class="foot">
+    <a href="stats.html">Stats &amp; balancing</a>
+    <span>Fan-made statistics project. Not affiliated with Mojang or Microsoft.</span>
+  </footer>
 
   <script src="js/sim.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/charts.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

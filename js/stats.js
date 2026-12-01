@@ -101,7 +101,7 @@
       const end = Math.min(hi, row.under);
       ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.03)' : 'rgba(255,255,255,0.06)';
       ctx.fillRect(x(prev), pad.t, x(end) - x(prev), ph);
-      ctx.fillStyle = css('--dim');
+      ctx.fillStyle = css('--muted');
       ctx.fillText(String(row.tickets), (x(prev) + x(end)) / 2 - 4, pad.t + 12);
       prev = end;
     });
@@ -132,8 +132,8 @@
     ctx.stroke();
 
     // Axis
-    ctx.fillStyle = css('--dim');
-    ctx.strokeStyle = css('--border');
+    ctx.fillStyle = css('--muted');
+    ctx.strokeStyle = css('--line');
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad.l, pad.t + ph); ctx.lineTo(pad.l + pw, pad.t + ph); ctx.stroke();
     for (let t = lo; t <= hi; t += 2) ctx.fillText(`${t}m`, x(t) - 8, H - 8);
