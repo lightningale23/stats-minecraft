@@ -87,6 +87,20 @@ Note: the real distribution is a mixture of four difficulties and is slightly ri
 skewed (skew ≈ 0.55), so the normal approximation hands out a bit fewer 10s (8%)
 and a few more 1s (11%) than the 10% each that a perfect normal would give.
 
+## Report helper (stats.html)
+
+The stats page doubles as a helper for the AP Statistics write-up. Everything is
+computed exactly from the model (`js/theory.js`) and checked against a Monte
+Carlo simulation:
+
+- Part A: every randomizer's probabilities, a full tree diagram of all 120
+  paths (downloadable as SVG/PNG), a table of every path with a worked example,
+  the ticket probability model with E and SD, and the "good prize" analysis for
+  1000 plays. A switch shows the numbers for the raid or barter strategy.
+- Part B: summary statistics, a bar chart and a boxplot for the plays recorded
+  on the device, a comparison with theory, CSV export/import, and the two-way
+  table with a segmented bar chart and a mosaic plot.
+
 ## Rebalancing
 
 1. Edit `CONFIG` in `js/sim.js`.

@@ -142,17 +142,6 @@
       '<span style="color:#fff">Reference normal (tickets)</span><span class="dim">Bands = ticket count</span>';
   }
 
-  function renderReal() {
-    const runs = Store.runs();
-    const head = '<tr><th>Difficulty</th><th>Runs</th><th>Mean time</th><th>SD</th><th>Best</th><th>E[tickets]</th></tr>';
-    const row = (label, rs) => {
-      const t = rs.map(r => r.total);
-      return `<tr><td>${label}</td><td>${rs.length}</td><td>${rs.length ? f2(mean(t)) : '-'}</td><td>${rs.length > 1 ? f2(sd(t)) : '-'}</td>
-        <td>${rs.length ? Sim.formatTime(Math.min(...t)) : '-'}</td><td>${rs.length ? f2(mean(rs.map(r => r.tickets))) : '-'}</td></tr>`;
-    };
-    $('#real').innerHTML = head + D.map(d => row(d, runs.filter(r => r.difficulty === d))).join('') + row('<b>All</b>', runs);
-  }
-
   const replacer = (k, v) => (v === Infinity ? 'Infinity' : v);
   // Pretty-print, but keep short arrays like [0.1, 0.2, 0.3, 0.4] on one line.
   $('#config').textContent = JSON.stringify(Sim.CONFIG, replacer, 2)
@@ -169,12 +158,5 @@
     }, 20);
   });
 
-  const stamp = () => new Date().toISOString().slice(0, 10);
-  $('#export-runs').addEventListener('click', () => Store.download(`speedrun-runs-${stamp()}.csv`, Store.toCSV(Store.runs())));
-  $('#export-lb').addEventListener('click', () => Store.download(`speedrun-leaderboard-${stamp()}.csv`, Store.toCSV(Store.leaderboard())));
-  $('#clear-lb').addEventListener('click', () => { if (confirm('Clear the leaderboard on this device?')) { Store.clearLeaderboard(); } });
-  $('#clear-runs').addEventListener('click', () => { if (confirm('Clear all recorded runs on this device?')) { Store.clearRuns(); renderReal(); } });
-
-  renderReal();
   $('#go').click();
 })();

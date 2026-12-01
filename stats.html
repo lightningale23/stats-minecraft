@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0b0b0e">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Pixelify+Sans:wght@400;500;600;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Tiny5&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -19,8 +19,40 @@
 
   <main class="stats-page">
     <section class="card stats-intro">
-      <h1>Stats &amp; Balancing</h1>
-      <p>Simulates thousands of runs with the exact model the game uses (<span class="mono">js/sim.js</span>). Seeds are uniform, so each difficulty comes up about 25% of the time.</p>
+      <h1>Stats &amp; Report</h1>
+      <p>Everything needed for the write-up: the exact probability of every outcome, a full tree diagram, the ticket probability model, the "good prize" analysis, and tools for the data you collect in class. All numbers are calculated from the same model the game uses.</p>
+      <nav class="jump">
+        <a href="#rounds">How it's played</a>
+        <a href="#randomizers">Randomizers</a>
+        <a href="#tree">Tree diagram</a>
+        <a href="#paths">Every outcome</a>
+        <a href="#model">Probability model</a>
+        <a href="#good">Good prize</a>
+        <a href="#data">Part B: data</a>
+        <a href="#twoway">Part B: two-way table</a>
+        <a href="#sim">Simulation check</a>
+      </nav>
+      <div class="controls strategy">
+        <span class="dim">Bastion strategy used for every calculation below:</span>
+        <div class="tabs" id="strategy">
+          <button type="button" class="tab active" data-s="raid">ALWAYS RAID</button>
+          <button type="button" class="tab" data-s="barter">ALWAYS BARTER</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="rounds"></section>
+    <section class="card" id="randomizers"></section>
+    <section class="card" id="tree"></section>
+    <section class="card" id="paths"></section>
+    <section class="card" id="model"></section>
+    <section class="card" id="good"></section>
+    <section class="card" id="data"></section>
+    <section class="card" id="twoway"></section>
+
+    <section class="card" id="sim">
+      <h2>SIMULATION CHECK</h2>
+      <p>A Monte Carlo simulation of the game. With enough runs it should land very close to the exact numbers above (the law of large numbers). This simulation always raids the bastion.</p>
       <div class="controls">
         <label>Runs
           <select id="n">
@@ -32,39 +64,17 @@
         <button class="btn primary" id="go">RUN SIMULATION</button>
         <span id="status" class="dim"></span>
       </div>
-    </section>
-
-    <section class="card">
-      <h2>FINISH TIME DISTRIBUTION</h2>
-      <div id="fit"></div>
+      <div id="fit" style="margin-top:14px"></div>
       <canvas id="hist" width="1000" height="340"></canvas>
       <div class="legend" id="legend"></div>
-    </section>
-
-    <section class="card">
-      <h2>BY DIFFICULTY</h2>
+      <h3>By difficulty</h3>
       <table class="table" id="by-diff"></table>
-    </section>
-
-    <section class="card">
-      <h2>TICKET DISTRIBUTION · P(TICKETS = k)</h2>
+      <h3>Ticket distribution · P(tickets = k)</h3>
       <table class="table" id="tix"></table>
     </section>
 
     <section class="card">
-      <h2>REAL PLAYS ON THIS DEVICE</h2>
-      <p>Every run played in this browser is recorded, so you can compare real outcomes with the simulation.</p>
-      <table class="table" id="real"></table>
-      <div class="controls" style="margin-top:16px">
-        <button class="btn" id="export-runs">EXPORT RUNS (CSV)</button>
-        <button class="btn" id="export-lb">EXPORT HIGH SCORES (CSV)</button>
-        <button class="btn ghost" id="clear-lb">CLEAR HIGH SCORES</button>
-        <button class="btn ghost" id="clear-runs">CLEAR RUN HISTORY</button>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>CURRENT CONFIG</h2>
+      <h2>GAME SETTINGS</h2>
       <pre class="config" id="config"></pre>
     </section>
   </main>
@@ -78,6 +88,8 @@
   <script src="js/storage.js"></script>
   <script src="js/sprites.js"></script>
   <script>Sprites.installCSS(); Sprites.mountLogos();</script>
+  <script src="js/theory.js"></script>
+  <script src="js/report.js"></script>
   <script src="js/stats.js"></script>
 </body>
 </html>
