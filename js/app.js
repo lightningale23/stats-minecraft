@@ -29,7 +29,7 @@
   const $ = sel => document.querySelector(sel);
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const TOUCH = matchMedia('(hover: none)').matches;
-  const orKey = k => (TOUCH ? '' : ` (or ${k})`);
+  const tap = TOUCH ? 'Tap' : 'Click';
   const reveal = el => { if (el) el.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'nearest' }); };
   const sleep = ms => new Promise(r => setTimeout(r, RM ? ms * 0.3 : ms));
   const fmt = Sim.formatTime;
@@ -120,12 +120,13 @@
   document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
 
   // The objective bar tells the player exactly what to do next.
-  function objective(text, icon = null) {
+  function objective(text, icon = null, key = null) {
     const el = $('#objective');
     if (!el) return;
     if (!text) { el.hidden = true; return; }
     el.hidden = false;
-    el.innerHTML = `${icon ? img(icon) : ''}<span class="obj-label">NEXT</span><span class="obj-text">${text}</span>`;
+    const k = key && !TOUCH ? `<kbd class="obj-key">${key}</kbd>` : '';
+    el.innerHTML = `${icon ? img(icon) : ''}<span class="obj-text">${text}</span>${k}`;
     el.classList.remove('flash');
     void el.offsetWidth;
     el.classList.add('flash');
@@ -287,8 +288,8 @@
     const projTix = ticketAt(forecast);
     $('#forecast').innerHTML = `
       <div class="row"><span>Finish</span><b>${fmtS(forecast)}</b></div>
-      <div class="row"><span>Payout</span><b class="tix">${projTix} tickets</b></div>
-      <div class="note">${note}</div>`;
+      <div class="row"><span>Payout</span><b class="tix">${projTix} ticket${projTix === 1 ? '' : 's'}</b></div>`;
+    void note;
 
     const won = run && run.finished ? run.tickets : null;
     $('#payout').innerHTML = CHART.map((r, i) => {
@@ -298,12 +299,22 @@
       return `<li class="${cls}" style="--c:${ticketColor(r.tickets)};--w:${r.tickets / 10}"><span class="n">${r.tickets}</span><span class="bar"></span><span>${range}</span></li>`;
     }).join('');
 
-    // Timer colour vs par
+    // Timer colour + delta vs par, right next to the timer
+    const deltaEl = $('#hud-delta');
     hudTime.classList.remove('ahead', 'behind', 'final');
-    if (run && run.finished) hudTime.classList.add('final');
-    else if (p && done > 0) {
+    deltaEl.className = 'hud-delta';
+    deltaEl.textContent = '';
+    if (run && run.finished) {
+      hudTime.classList.add('final');
+      deltaEl.classList.add('gold');
+      deltaEl.textContent = `${run.tickets} TIX`;
+    } else if (p && done > 0) {
       const parSoFar = SPLITS.filter(s => run.done.includes(s.key)).reduce((a, s) => a + p[s.key], 0);
-      hudTime.classList.add(run.total <= parSoFar ? 'ahead' : 'behind');
+      const delta = run.total - parSoFar;
+      hudTime.classList.add(delta <= 0 ? 'ahead' : 'behind');
+      deltaEl.classList.add(delta <= 0 ? 'ahead' : 'behind', 'pop');
+      deltaEl.innerHTML = `${fmtDelta(delta)}<small>VS PAR</small>`;
+      deltaEl.title = 'Ahead (−) or behind (+) the expected time for your difficulty';
     }
   }
 
@@ -332,11 +343,11 @@
             </div>
             <p class="tagline">A Minecraft speedrun where every split is a roll of the dice.</p>
             <ol class="route">
-              <li>${img('grass')}<b>SEED</b><span>Hold to roll a seed. mod 4 sets the difficulty</span></li>
-              <li>${img('rod')}<b>FORTRESS</b><span>Click the blazes. Each rod is a coin flip</span></li>
-              <li>${img('ingot')}<b>BASTION</b><span>Raid or barter: same mean, different risk</span></li>
-              <li>${img('eye')}<b>STRONGHOLD</b><span>Triangulate the portal on the map</span></li>
-              <li>${img('egg')}<b>THE END</b><span>Stop the perch wheel and hope</span></li>
+              <li>${img('grass')}<b>SEED</b><span>Roll your difficulty</span></li>
+              <li>${img('rod')}<b>FORTRESS</b><span>Get 2 blaze rods</span></li>
+              <li>${img('ingot')}<b>BASTION</b><span>Raid or barter for pearls</span></li>
+              <li>${img('eye')}<b>STRONGHOLD</b><span>Find the portal</span></li>
+              <li>${img('egg')}<b>THE END</b><span>Beat the dragon</span></li>
             </ol>
             <div class="title-cta" id="actions"></div>
           </div>
@@ -349,7 +360,7 @@
             <figure class="card title-hist">
               <div class="card-head"><span>THE ODDS</span><b class="mono">μ ${fmtS(C.reference.mean)} · σ ${fmtS(C.reference.sd)}</b></div>
               <canvas id="hist" aria-label="Histogram of simulated finish times"></canvas>
-              <figcaption>Each block is about 1% of 24,000 simulated runs. The numbers on top are tickets: finish left of the crowd to win more.</figcaption>
+              <figcaption>24,000 simulated runs. Faster runs win more tickets (numbers on top).</figcaption>
             </figure>
           </div>
         </div>`,
@@ -476,12 +487,12 @@
       theme: 'overworld',
       stage: 1,
       title: 'World Generation',
-      lede: 'Every world starts from a signed 64-bit seed. Its remainder mod 4 sets the difficulty, and the difficulty sets the odds for everything after it.',
+      lede: 'Your seed decides the difficulty.',
       body: `
         <div class="seed-field">
-          <label for="seed-out">Seed for the world generator</label>
+          <label for="seed-out">World seed</label>
           <button type="button" class="seed-input seed-hold" id="seed-out">
-            <span class="seed-digits" id="seed-digits">PRESS AND HOLD TO ROLL</span>
+            <span class="seed-digits" id="seed-digits">HOLD TO ROLL</span>
           </button>
           <div class="mod-line" id="mod-line"></div>
         </div>
@@ -489,7 +500,7 @@
         <div class="overworld-row" id="overworld-row"></div>`,
     });
     renderSide();
-    objective(`Press and hold the seed box${orKey('hold SPACE')}. Let go to lock in your world.`, 'grass');
+    objective('Hold the seed box, then let go.', 'grass', 'HOLD SPACE');
 
     // Hold to churn random seeds; release to keep the last one.
     const box = $('#seed-out'), digits = $('#seed-digits');
@@ -499,7 +510,7 @@
         if (rolling || box.disabled) return;
         rolling = true;
         box.classList.add('rolling');
-        objective('Rolling… let go to lock it in.', 'grass');
+        objective('Let go to lock it in.', 'grass');
         const loop = () => {
           last = Sim.randomSeed();
           digits.textContent = last.toString();
@@ -531,7 +542,8 @@
 
     await sleep(250);
     const q = (seed - BigInt(d)) / 4n;
-    $('#mod-line').innerHTML = `<span class="c-muted">seed</span> = 4 × ${q} + <b>${d}</b> &nbsp;&rArr;&nbsp; seed mod 4 = <b>${d}</b>`;
+    void q;
+    $('#mod-line').innerHTML = `seed mod 4 = <b>${d}</b> &rarr; <span class="c-${DKEY[d]}">${D[d]}</span>`;
 
     const cardEls = [...document.querySelectorAll('.diff-card')];
     const hops = 8 + d;
@@ -563,20 +575,18 @@
     $('#overworld-row').innerHTML = `
       <div class="card grid-2">
         <div>
-          <div class="card-head"><span>OVERWORLD → PORTAL</span><b class="mono">${fmtS(ow.time)}</b></div>
+          <div class="card-head"><span>OVERWORLD TIME</span><b class="mono">${fmtS(ow.time)}</b></div>
           ${Charts.normal({ mean: o.mean, sd: o.sd, lo: o.mean - 3.2 * o.sd, hi: o.mean + 3.2 * o.sd, value: ow.time, cols: 48, w: 520, h: 170, ticks: 0.5, tickFmt: t => fmtM(t), label: fmtS(ow.time) })}
         </div>
         <div class="formula">
-          <span class="k">Travel time</span><br>
-          X ~ N(μ = ${fmtM(o.mean)}, σ = ${Math.round(o.sd * 60)}s)<br>
-          x = <b>${fmtS(ow.time)}</b><br>
-          z = (x − μ) / σ = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b><br>
-          <span class="k">Faster than ${pct(1 - Sim.phi(z), 0)} of overworlds</span>
+          X ~ N(${fmtM(o.mean)}, ${Math.round(o.sd * 60)}s)<br>
+          z = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b><br>
+          <span class="k">faster than ${pct(1 - Sim.phi(z), 0)}</span>
         </div>
       </div>
       <button type="button" class="portal" id="portal" aria-label="Light the nether portal">
         <span class="portal-frame">${frame.join('')}</span>
-        <span class="portal-cap">CLICK TO LIGHT</span>
+        <span class="portal-cap">ENTER</span>
       </button>`;
     await sleep(80);
     document.querySelector('#overworld-row .chart').classList.add('revealed');
@@ -585,7 +595,7 @@
 
     const portal = $('#portal');
     portal.classList.add('ready');
-    objective(`${TOUCH ? 'Tap' : 'Click'} the portal${orKey('press SPACE')} to light it and enter the Nether.`, 'obsidian');
+    objective(`${tap} the portal.`, 'obsidian', 'SPACE');
     reveal(portal);
     await new Promise(resolve => {
       const light = () => {
@@ -616,7 +626,7 @@
       theme: 'nether',
       stage: 2,
       title: 'Nether Fortress',
-      lede: `${n} blazes guard the fortress. Each one drops a rod with probability ½, and you need ${need}.`,
+      lede: `Get ${need} blaze rods. Each blaze drops one half the time.`,
       body: `
         <div class="grid-2">
           <div>
@@ -630,18 +640,17 @@
             <div class="rod-count" id="rods">${Array.from({ length: n }, () => '<span class="slot"></span>').join('')}<span class="rod-note" id="rod-note">0 / ${need} rods</span></div>
           </div>
           <div class="card">
-            <div class="live-p"><span class="lbl">P(PASS | SO FAR)</span><span class="big c-good" id="ppass">${pct(pPass)}</span></div>
+            <div class="live-p"><span class="lbl">CHANCE TO PASS</span><span class="big c-good" id="ppass">${pct(pPass)}</span></div>
             <div class="meter"><i id="pmeter" style="--v:${pPass};--c:var(--green)"></i></div>
             <div style="height:14px"></div>
             ${Charts.binomial({ n, p, need, pmf: k => Sim.binomPmf(n, p, k) })}
-            <div class="formula">R ~ Binomial(n = ${n}, p = ${p})<br>P(R ≥ ${need}) = <b>${pct(pPass)}</b><br>
-            <span class="k">Under ${need} rods: +${fmtS(f.failPenalty[d])} hunting more blazes.<br>Your aim doesn't change the odds: every rod is still a coin flip.</span></div>
+            <div class="formula">Rods ~ Binomial(${n}, ${p})<br><span class="k">Fewer than ${need}: +${fmtS(f.failPenalty[d])}</span></div>
           </div>
         </div>
         <div id="fortress-result"></div>`,
     });
     renderSide();
-    objective(`${TOUCH ? 'Tap' : 'Click'} the blazes to fight them. Each takes ${BLAZE_HP} hits.${TOUCH ? '' : ' SPACE hits the nearest one.'}`, 'blaze');
+    objective(`${tap} the blazes. ${BLAZE_HP} hits each.`, 'blaze', 'SPACE');
     reveal($('#arena'));
 
     const arena = $('#arena');
@@ -710,7 +719,7 @@
         $('#pmeter').style.setProperty('--c', pNow >= 0.5 ? 'var(--green)' : 'var(--red)');
         bars.forEach(b => b.classList.toggle('impossible', +b.dataset.k < rods || +b.dataset.k > rods + remaining));
         if (remaining > 0) {
-          objective(remaining === 1 ? 'One blaze left.' : `${remaining} blazes left. P(pass) is now ${pct(pNow)}.`, 'blaze');
+          objective(remaining === 1 ? '1 blaze left.' : `${remaining} blazes left.`, 'blaze', 'SPACE');
         }
         if (killed >= n) {
           bars.forEach(b => b.classList.toggle('picked', +b.dataset.k === rods));
@@ -775,7 +784,7 @@
       theme: 'bastion',
       stage: 3,
       title: 'Bastion Remnant',
-      lede: `You need ender pearls. A bastion is the fastest source, if there is one nearby. On ${D[d]}, ${pct(pd, 0)} of raids end in a respawn.`,
+      lede: 'Get ender pearls from a bastion.',
       body: `
         <div class="card">
           <div class="card-head"><span>PROBABILITY TREE</span><b class="mono">E[time] = ${fmtS(eTime)}</b></div>
@@ -790,7 +799,7 @@
     const off = (...ids) => ids.forEach(id => node(id).classList.add('off'));
     on('root');
 
-    objective(`Scout the basalt deltas for a bastion. There's an ${pct(pf, 0)} chance one is nearby.`, 'ingot');
+    objective(`Search for a bastion (${pct(pf, 0)} chance).`, 'ingot');
     await action('SEARCH THE WASTES');
     node('found').classList.add('thinking');
     node('none').classList.add('thinking');
@@ -823,7 +832,7 @@
         <button type="button" class="choice" data-c="raid">
           <span class="choice-key">1</span>
           <span class="choice-head">${img('skull')}<b>RAID IT</b></span>
-          <span class="choice-sub">Fast if you live. Brutal if you don't.</span>
+          <span class="choice-sub">Fast, but you might die.</span>
           ${distRow(1 - pd, '+0:00', 'good')}
           ${distRow(pd, `+${fmtM(D_)} respawn`, 'bad')}
           <span class="choice-stats mono">E = +${fmtS(pd * D_)} &nbsp; SD = ${fmtS(sdRaid)}</span>
@@ -831,12 +840,12 @@
         <button type="button" class="choice" data-c="barter">
           <span class="choice-key">2</span>
           <span class="choice-head">${img('ingot')}<b>BARTER</b></span>
-          <span class="choice-sub">Trade gold with piglins. Slow, but certain.</span>
+          <span class="choice-sub">Slower, but guaranteed.</span>
           ${distRow(1, `+${fmtS(barter)} guaranteed`, 'gold')}
           <span class="choice-stats mono">E = +${fmtS(barter)} &nbsp; SD = 0:00.0</span>
         </button>
       </div>`;
-    objective(`Your call: both cost the same on average. Raiding is a gamble, bartering is a sure thing. Pick one${orKey('press 1 or 2')}.`, 'ingot');
+    objective('Raid or barter? Same average time, different risk.', 'ingot', '1 / 2');
     reveal($('#bastion-choice'));
 
     const choice = await new Promise(resolve => {
@@ -919,7 +928,7 @@
       theme: 'stronghold',
       stage: 4,
       title: 'Stronghold',
-      lede: 'Throw an eye of ender, walk somewhere else, and throw another. The portal room is where the two lines cross.',
+      lede: 'Throw two eyes. The portal is where the lines cross.',
       body: `
         <div class="grid-2 even">
           <div class="card">
@@ -930,7 +939,7 @@
           <div class="card" id="sh-stats">
             <div class="card-head"><span>TRAVEL TIME</span><b class="mono" id="sh-time">?</b></div>
             ${Charts.normal({ mean: s.mean, sd: s.sd, lo: s.mean - 3.2 * s.sd, hi: s.mean + 3.2 * s.sd, value: res.time, cols: 40, w: 420, h: 170, ticks: 0.5, tickFmt: t => fmtM(t), label: fmtS(res.time) })}
-            <div class="formula" id="sh-formula">T ~ N(μ = ${fmtM(s.mean)}, σ = ${Math.round(s.sd * 60)}s)<br><span class="k">How far away it is depends on the world, not on your throws.</span></div>
+            <div class="formula" id="sh-formula">T ~ N(${fmtM(s.mean)}, ${Math.round(s.sd * 60)}s)</div>
           </div>
         </div>`,
     });
@@ -957,12 +966,12 @@
     });
 
     el('pt1').classList.add('on');
-    await mapClick(`${TOUCH ? 'Tap' : 'Click'} the map${orKey('press SPACE')} to throw your first eye from where you stand.`, () => p1);
+    await mapClick(`${tap} the map to throw an eye.`, () => p1);
     eyes[0].classList.add('thrown'); Sound.whoosh();
     el('ray1').classList.add('on');
     await sleep(700);
 
-    let p2 = await mapClick(`Now walk: ${TOUCH ? 'tap' : 'click'} a spot on the map to throw the second eye from there. Farther apart is more accurate.`, () => defaultP2);
+    let p2 = await mapClick(`${tap} another spot to throw again.`, () => defaultP2);
     if (Math.hypot(p2.x - p1.x, p2.y - p1.y) < 30) p2 = defaultP2;
     if (Math.hypot(p2.x - S.x, p2.y - S.y) < 24) p2 = { x: Math.max(8, S.x - 60), y: Math.min(H - 8, S.y + 60) };
     setLine('walk', p1, p2);
@@ -980,15 +989,15 @@
     el('ray2').classList.add('on');
     await sleep(750);
 
-    const guess = await mapClick(`${TOUCH ? 'Tap' : 'Click'} where the two lines cross to dig down to the portal room.`, () => S);
+    const guess = await mapClick(`${tap} where the lines cross.`, () => S);
     const off = Math.hypot(guess.x - S.x, guess.y - S.y);
     svg.insertAdjacentHTML('beforeend', `<g class="guess"><rect x="${guess.x - 7}" y="${guess.y - 1.5}" width="14" height="3"/><rect x="${guess.x - 1.5}" y="${guess.y - 7}" width="3" height="14"/></g>`);
     el('target').classList.add('on');
     Sound.ping();
     const blocks = Math.round(off / 2);
     $('#map-msg').innerHTML = off < 18
-      ? '<span class="c-good">Dead on. Perfect triangulation.</span>'
-      : `<span class="c-muted">Off by about ${blocks} blocks. The eyes lead you the rest of the way.</span>`;
+      ? '<span class="c-good">Dead on!</span>'
+      : `<span class="c-muted">Off by ${blocks} blocks.</span>`;
     await sleep(300);
     el('travel').classList.add('on');
     await sleep(500);
@@ -996,8 +1005,7 @@
 
     $('#sh-time').textContent = fmtS(res.time);
     document.querySelector('#sh-stats .chart').classList.add('revealed');
-    $('#sh-formula').innerHTML = `T ~ N(μ = ${fmtM(s.mean)}, σ = ${Math.round(s.sd * 60)}s) &nbsp; t = <b>${fmtS(res.time)}</b><br>
-      z = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b> <span class="k">· faster than ${pct(1 - Sim.phi(z), 0)} of journeys</span>`;
+    $('#sh-formula').innerHTML = `T ~ N(${fmtM(s.mean)}, ${Math.round(s.sd * 60)}s) &nbsp; z = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b> <span class="k">· faster than ${pct(1 - Sim.phi(z), 0)}</span>`;
     await split('stronghold', res.time);
     finishSplit('stronghold');
     await action('JUMP INTO THE PORTAL');
@@ -1020,7 +1028,7 @@
       theme: 'end',
       stage: 5,
       title: 'The End',
-      lede: 'The dragon circles the pillars and perches whenever it wants. Every perch time below is equally likely.',
+      lede: 'Wait for the dragon to perch. Every time is equally likely.',
       body: `
         <div class="end-sky" id="end-sky">${img('dragon', 'dragon')}</div>
         <div class="card">
@@ -1029,14 +1037,14 @@
             <span class="slot"><span class="bar"></span><span class="t">${fmtM(o)}</span><span class="p">1/${opts.length}</span></span>`).join('')}
           </button>
           <div style="height:14px"></div>
-          <div class="formula">P(X = x) = 1/${opts.length} = <b>${pct(1 / opts.length, 0)}</b> each &nbsp;·&nbsp; E[X] = <b>${fmtM(mean)}</b> &nbsp;·&nbsp; Var(X) = <b>${variance.toFixed(2)}</b> min²</div>
+          <div class="formula"><b>${pct(1 / opts.length, 0)}</b> each &nbsp;·&nbsp; E[X] = <b>${fmtM(mean)}</b> &nbsp;·&nbsp; Var = <b>${variance.toFixed(2)}</b></div>
         </div>
         <div class="end-result" id="end-result"></div>`,
     });
     renderSide();
     const wheel = $('#wheel');
     const slots = [...wheel.querySelectorAll('.slot')];
-    objective(`The wheel is spinning. ${TOUCH ? 'Tap' : 'Click'} it${orKey('press SPACE')} to call the perch. Timing won't help: it's still uniform.`, 'egg');
+    objective(`${tap} the wheel to stop it.`, 'egg', 'SPACE');
     reveal(wheel);
 
     let i = 0, stopping = false, delay = 60;
@@ -1098,7 +1106,7 @@
 
     scene({
       theme: 'results',
-      kicker: `RUN COMPLETE · <span class="c-${DKEY[d]}">${D[d].toUpperCase()}</span> · SEED ${run.seed}`,
+      kicker: `RUN COMPLETE · <span class="c-${DKEY[d]}">${D[d].toUpperCase()}</span>`,
       title: `<span class="final-time">${fmt(run.total)}</span>`,
       body: `
         <div class="results-grid">
@@ -1118,13 +1126,13 @@
         </div>
         <div class="readouts">
           <div class="readout"><span class="lbl">Z-SCORE</span><span class="val">${t.z >= 0 ? '+' : ''}${t.z.toFixed(2)}</span></div>
-          <div class="readout"><span class="lbl">FASTER THAN</span><span class="val">${pct(fasterAll, 0)}<small>of all runs</small></span></div>
-          <div class="readout"><span class="lbl">VS ${D[d].toUpperCase()} PAR</span><span class="val ${vsPar <= 0 ? 'c-good' : 'c-bad'}">${fmtDelta(vsPar)}</span></div>
-          <div class="readout"><span class="lbl">BEAT ${D[d].toUpperCase()} RUNS</span><span class="val">${pct(luck, 0)}<small>luck</small></span></div>
+          <div class="readout"><span class="lbl">BEAT</span><span class="val">${pct(fasterAll, 0)}<small>of runs</small></span></div>
+          <div class="readout"><span class="lbl">VS PAR</span><span class="val ${vsPar <= 0 ? 'c-good' : 'c-bad'}">${fmtDelta(vsPar)}</span></div>
+          <div class="readout"><span class="lbl">LUCK</span><span class="val">${pct(luck, 0)}<small>on ${D[d]}</small></span></div>
         </div>
         <div class="card" id="save-card">
           <form class="name-form" id="name-form" autocomplete="off">
-            <label for="name">Name for the high score table</label>
+            <label for="name">Your name</label>
             <div class="name-row">
               <input class="name-input" id="name" maxlength="12" placeholder="STEVE" spellcheck="false" autocapitalize="characters">
               <button class="btn primary" type="submit">SAVE<kbd>ENTER</kbd></button>

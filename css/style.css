@@ -119,10 +119,20 @@ img.px, .px-img { image-rendering: pixelated; image-rendering: crisp-edges; }
   justify-self: start;
 }
 .hud-logo canvas { display: block; image-rendering: pixelated; }
+.hud-center {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 18px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px var(--line);
+}
 .hud-diff {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 10px;
+  width: 150px;
   font-family: var(--f-display);
   font-size: 15px;
   letter-spacing: 0.06em;
@@ -132,15 +142,30 @@ img.px, .px-img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .hud-diff img { width: 32px; height: 32px; }
 .hud-diff.reveal { animation: pop 0.45s steps(6) both; }
 .hud-right { justify-self: end; display: flex; align-items: center; gap: 16px; }
+.hud-delta {
+  width: 150px;
+  font-family: var(--f-mono);
+  font-weight: 700;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+  text-shadow: 2px 2px 0 #000;
+  -webkit-font-smoothing: antialiased;
+}
+.hud-delta.ahead { color: var(--green); }
+.hud-delta.behind { color: var(--red); }
+.hud-delta.gold { color: var(--gold); font-family: var(--f-display); font-size: 16px; letter-spacing: 0.06em; }
+.hud-delta.pop { animation: pop 0.4s steps(6); }
+.hud-delta small { display: block; margin-top: 2px; font-family: var(--f-display); font-weight: 400; font-size: 9px; letter-spacing: 0.1em; color: var(--muted); }
 .hud-timer {
   font-family: var(--f-mono);
   font-weight: 700;
-  font-size: 34px;
+  font-size: 40px;
   line-height: 1;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   min-width: 8.2ch;
-  text-align: right;
+  text-align: center;
   color: var(--text);
   text-shadow: 3px 3px 0 #000;
   transition: color 0.3s;
@@ -556,8 +581,18 @@ body.is-title .side { display: none; }
 }
 .objective[hidden] { display: none; }
 .objective img { width: 28px; height: 28px; flex: none; }
+.objective .obj-key {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--f-display);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  padding: 4px 7px 3px;
+  box-shadow: inset 0 0 0 2px var(--line);
+}
 .objective .obj-label { font-family: var(--f-display); font-size: 11px; letter-spacing: 0.12em; color: #000; background: var(--gold); padding: 3px 6px 2px; flex: none; }
-.objective .obj-text { font-size: 17px; color: var(--text); text-shadow: 2px 2px 0 #000; }
+.objective .obj-text { font-size: 19px; color: var(--text); text-shadow: 2px 2px 0 #000; }
 .objective.flash { animation: obj-in 0.35s steps(5) both; }
 @keyframes obj-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 
@@ -900,11 +935,13 @@ body.is-title .side { display: none; }
 }
 @media (max-width: 720px) {
   body { font-size: 16px; }
-  .hud { grid-template-columns: 1fr auto; padding: 10px 16px; }
-  .hud-diff { grid-column: 1 / -1; grid-row: 2; justify-content: center; min-height: 0; }
-  .hud-diff:empty { display: none; }
-  .hud-logo { font-size: 18px; }
-  .hud-timer { font-size: 26px; }
+  .hud { grid-template-columns: 1fr auto; padding: 10px 16px; row-gap: 8px; }
+  .hud-center { grid-column: 1 / -1; grid-row: 2; justify-content: center; gap: 10px; padding: 6px 10px; }
+  .hud-diff, .hud-delta { width: 84px; font-size: 12px; }
+  .hud-diff img { width: 22px; height: 22px; }
+  .hud-diff span { display: none; }
+  .hud-delta { font-size: 14px; }
+  .hud-timer { font-size: 28px; }
   .app { padding: 12px 16px; gap: 16px; }
   .scene, .scene-content { min-height: 560px; }
   .scene-content { padding: 24px 18px calc(var(--ground-h) + 20px); }
@@ -957,3 +994,7 @@ pre.config { font-family: var(--f-mono); font-size: 12.5px; color: #c6c6d0; whit
 .easy { color: var(--easy); }
 .normal { color: var(--normal); }
 .hard { color: var(--hard); }
+
+body.is-title .hud-center { visibility: hidden; }
+.scene-content :is(div, button, section) { scroll-margin-top: 110px; scroll-margin-bottom: 24px; }
+@media (max-width: 720px) { .scene-content :is(div, button, section) { scroll-margin-top: 130px; } }
