@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulator Stats</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">STATS &amp; BALANCING</div>
+    <nav class="links"><a href="index.html">&larr; BACK TO GAME</a></nav>
+  </header>
+
+  <main class="stats-page">
+    <section>
+      <h2>MONTE CARLO SIMULATION</h2>
+      <p>Simulates many runs with the exact model the game uses (js/sim.js). Seeds are uniform, so each difficulty shows up about 25% of the time.</p>
+      <div class="controls">
+        <label>Runs
+          <select id="n">
+            <option value="10000">10,000</option>
+            <option value="100000" selected>100,000</option>
+            <option value="500000">500,000</option>
+          </select>
+        </label>
+        <button class="btn primary" id="go">RUN SIMULATION</button>
+        <span id="status" class="dim"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>FINISH TIME DISTRIBUTION</h2>
+      <div id="fit"></div>
+      <canvas id="hist" width="1000" height="340"></canvas>
+      <div class="legend" id="legend"></div>
+    </section>
+
+    <section>
+      <h2>BY DIFFICULTY</h2>
+      <table class="table" id="by-diff"></table>
+    </section>
+
+    <section>
+      <h2>TICKET DISTRIBUTION P(tickets = k)</h2>
+      <table class="table" id="tix"></table>
+    </section>
+
+    <section>
+      <h2>REAL PLAYS (THIS DEVICE)</h2>
+      <p>Every run played on this browser is recorded, so you can compare real outcomes against the simulation.</p>
+      <table class="table" id="real"></table>
+      <div class="controls" style="margin-top:12px">
+        <button class="btn" id="export-runs">EXPORT ALL RUNS (CSV)</button>
+        <button class="btn" id="export-lb">EXPORT LEADERBOARD (CSV)</button>
+        <button class="btn ghost" id="clear-lb">CLEAR LEADERBOARD</button>
+        <button class="btn ghost" id="clear-runs">CLEAR RUN HISTORY</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>CURRENT CONFIG</h2>
+      <pre class="config" id="config"></pre>
+    </section>
+  </main>
+
+  <script src="js/sim.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/stats.js"></script>
+</body>
+</html>
