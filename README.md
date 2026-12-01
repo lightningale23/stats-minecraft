@@ -9,12 +9,19 @@ step), so it runs on GitHub Pages.
 
 | Stage | What you do | The math on screen |
 |---|---|---|
-| World generation | Generate a 64-bit seed | `seed mod 4` picks the difficulty; overworld time ~ Normal |
-| Nether fortress | Strike each blaze | Binomial PMF, live P(pass \| rods so far) |
-| Bastion | Search, then raid | Probability tree with joint probabilities and E[time] |
-| Stronghold | Throw two eyes of ender | Triangulation map; travel time ~ Normal with z-score |
-| The End | Spin and stop the perch wheel | Discrete uniform, E[X], Var(X) |
+| World generation | Press and hold to churn seeds, release to lock one in; click the portal to leave | `seed mod 4` picks the difficulty; overworld time ~ Normal |
+| Nether fortress | Click the blazes as they drift around the arena (2 hits each) | Binomial PMF, live P(pass \| rods so far) |
+| Bastion | Search, then **choose**: raid (risky) or barter (certain) | Probability tree; both choices have the same mean, different variance |
+| Stronghold | Click the map to throw, walk, throw again, then click where the lines cross | Triangulation; travel time ~ Normal with z-score |
+| The End | Click the spinning perch wheel to stop it | Discrete uniform, E[X], Var(X) |
 | Results | Collect tickets, enter your name | Your time on the reference bell curve, z, percentile, luck |
+
+The player's input never changes the odds: aim, timing and where you click are
+flavour, and every random outcome still comes from `js/sim.js`. The one real
+decision is raid vs barter, and bartering costs exactly the raid's expected
+death penalty (death chance × penalty), so the mean is the same either way and
+only the spread changes. An objective bar on every screen says what to do next.
+Every action has a keyboard equivalent (SPACE / ENTER, or 1 and 2 for the choice).
 
 A LiveSplit-style sidebar tracks each split against its expected value ("par")
 for your difficulty, forecasts your final time, and shows the payout table.

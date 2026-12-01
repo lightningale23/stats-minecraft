@@ -130,6 +130,17 @@
     return { found, died, penalty: died ? b.deathPenalty[d] : 0, time: b.baseTime + (died ? b.deathPenalty[d] : 0) };
   }
 
+  // Bartering with piglins instead of raiding: a guaranteed cost equal to the
+  // raid's expected death penalty. Same mean, zero variance.
+  function barterCost(d, cfg = CONFIG) {
+    return cfg.bastion.deathChance[d] * cfg.bastion.deathPenalty[d];
+  }
+  function applyBarter(res, d, cfg = CONFIG) {
+    if (!res.found) return res;
+    const c = barterCost(d, cfg);
+    return { ...res, died: false, bartered: true, penalty: c, time: cfg.bastion.baseTime + c };
+  }
+
   function stageStronghold(rng, cfg = CONFIG) {
     return { time: clampedNormal(rng, cfg.stronghold) };
   }
@@ -229,7 +240,7 @@
 
   const Sim = {
     DIFFICULTIES, CONFIG, normal, phi, randomSeed, difficultyFromSeed,
-    stageOverworld, stageFortress, stageBastion, stageStronghold, stageDragon,
+    stageOverworld, stageFortress, stageBastion, barterCost, applyBarter, stageStronghold, stageDragon,
     invPhi, ticketsFor, ticketChart, binomAtLeast, binomPmf, expectedSplits,
     runForDifficulty, simulateRun, formatTime,
   };

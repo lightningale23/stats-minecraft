@@ -187,6 +187,20 @@
     });
   }
 
+  const DRAGON = [
+    '........ddddd........',
+    '#.......dEdEd.......#',
+    '##.......ddd.......##',
+    '###.....ddddd.....###',
+    '.####..ddddddd..####.',
+    '..#################..',
+    '...######ddd######...',
+    '.....###.ddd.###.....',
+    '.........ddd.........',
+    '..........d..........',
+    '..........d..........',
+  ];
+
   const DIFF_SWORDS = [
     { w: '#c9f6ff', b: '#55d6f0' },  // Peaceful
     { w: '#c6ffc6', b: '#4fcf5f' },  // Easy
@@ -238,6 +252,14 @@
       const v = r();
       if (v < 0.06) return '#fff3b0';
       return pick(r, ['#ffd84a', '#f5c935', '#ffe27a', '#ecbd2c']);
+    }),
+    obsidian: () => tex(18, (x, y, r) => {
+      if (r() < 0.05) return '#3d2b5a';
+      return pick(r, ['#14101c', '#1b1526', '#100c16', '#201a2c']);
+    }),
+    portal: () => tex(19, (x, y, r) => {
+      const v = (Math.sin((x + y) * 0.9) + Math.sin((x - y) * 0.55) + r() * 1.2) | 0;
+      return ['#4e1aa8', '#6a2bd1', '#8445f0', '#a66bff'][(v + 4) % 4];
     }),
     void: () => tex(16, (x, y, r) => {
       const v = r();
@@ -345,6 +367,8 @@
       c = orb('#1f6f62', { outline: '#0b2b27', shade: '#155247', hi: '#8ff0d8', core: '#0f3f39' });
     } else if (name === 'eye') {
       c = orb('#3e9a4a', { outline: '#0f2a14', shade: '#2c7a37', hi: '#b6f07a', pupil: '#0b1f0e' });
+    } else if (name === 'dragon') {
+      c = fromMap(DRAGON, { '#': '#2b1f3d', d: '#110c16', E: '#e08cff' });
     } else if (name === 'egg') {
       c = egg();
     } else if (TEXTURES[name]) {

@@ -29,6 +29,7 @@
       fortressPass: s.fortress.success,
       fortress: +s.fortress.time.toFixed(3),
       bastionFound: s.bastion.found,
+      bastionChoice: !s.bastion.found ? '' : s.bastion.bartered ? 'barter' : 'raid',
       died: s.bastion.died,
       bastion: +s.bastion.time.toFixed(3),
       stronghold: +s.stronghold.time.toFixed(3),

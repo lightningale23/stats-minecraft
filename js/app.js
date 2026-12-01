@@ -28,6 +28,9 @@
   // ---------------------------------------------------------------- utilities
   const $ = sel => document.querySelector(sel);
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const TOUCH = matchMedia('(hover: none)').matches;
+  const orKey = k => (TOUCH ? '' : ` (or ${k})`);
+  const reveal = el => { if (el) el.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'nearest' }); };
   const sleep = ms => new Promise(r => setTimeout(r, RM ? ms * 0.3 : ms));
   const fmt = Sim.formatTime;
   const fmtS = m => fmt(m).slice(0, -2);                     // 12:34.5
@@ -71,9 +74,12 @@
   let boardFilter = 'all';
 
   // ---------------------------------------------------------------- input
-  let primary = null;
+  // `keyCtl` is whatever SPACE / ENTER does right now. A visible button can own
+  // it (press), or an in-scene interaction can (down/up for holds, press for taps).
+  let keyCtl = null;
+  const setKey = ctl => { keyCtl = ctl; };
   function clearActions() {
-    primary = null;
+    keyCtl = null;
     const a = $('#actions');
     if (a) a.innerHTML = '';
   }
@@ -86,26 +92,44 @@
     b.innerHTML = `<span>${label}</span>${hint ? `<kbd>${hint}</kbd>` : ''}`;
     b.addEventListener('click', () => { if (!b.disabled) { Sound.click(); handler(); } });
     a.appendChild(b);
-    primary = { btn: b, handler };
+    keyCtl = { press: handler, btn: b, click: true };
     b.focus({ preventScroll: true });
+    reveal(b);
     return b;
   }
   function action(label, opts) {
     return new Promise(resolve => {
-      setPrimary(label, () => { clearActions(); resolve(); }, opts);
+      setPrimary(label, () => { clearActions(); objective(null); resolve(); }, opts);
     });
   }
   document.addEventListener('keydown', e => {
     Sound.unlock();
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    if ((e.code === 'Space' || e.code === 'Enter') && primary && !primary.btn.disabled) {
-      e.preventDefault();
-      if (e.repeat) return;
-      Sound.click();
-      primary.handler();
-    }
+    if (!(e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') || !keyCtl) return;
+    if (keyCtl.btn && keyCtl.btn.disabled) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (keyCtl.down) keyCtl.down();
+    else if (keyCtl.press) { if (keyCtl.click) Sound.click(); keyCtl.press(); }
+  });
+  document.addEventListener('keyup', e => {
+    if (!(e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') || !keyCtl || !keyCtl.up) return;
+    e.preventDefault();
+    keyCtl.up();
   });
   document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
+
+  // The objective bar tells the player exactly what to do next.
+  function objective(text, icon = null) {
+    const el = $('#objective');
+    if (!el) return;
+    if (!text) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = `${icon ? img(icon) : ''}<span class="obj-label">NEXT</span><span class="obj-text">${text}</span>`;
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  }
 
   function renderSoundBtn() {
     soundBtn.setAttribute('aria-pressed', String(Sound.muted));
@@ -182,12 +206,13 @@
     const k = stage ? `<div class="kicker">STAGE ${stage} OF 5 ${pips(stage)}</div>` : kicker ? `<div class="kicker">${kicker}</div>` : '';
     content.innerHTML = `
       ${title !== undefined ? `<header class="scene-head">${k}<h1 class="scene-title">${title}</h1>${lede ? `<p class="lede">${lede}</p>` : ''}</header>` : ''}
+      <div class="objective" id="objective" hidden></div>
       <div class="scene-body">${body || ''}</div>
       <footer class="scene-actions" id="actions"></footer>`;
     content.classList.remove('enter');
     void content.offsetWidth;
     content.classList.add('enter');
-    primary = null;
+    keyCtl = null;
     if (sceneEl.getBoundingClientRect().top < 0) sceneEl.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' });
   }
 
@@ -307,11 +332,11 @@
             </div>
             <p class="tagline">A Minecraft speedrun where every split is a roll of the dice.</p>
             <ol class="route">
-              <li>${img('grass')}<b>SEED</b><span>seed mod 4 picks your difficulty</span></li>
-              <li>${img('rod')}<b>FORTRESS</b><span>2 blaze rods, ½ chance each</span></li>
-              <li>${img('ingot')}<b>BASTION</b><span>find pearls, try not to die</span></li>
-              <li>${img('eye')}<b>STRONGHOLD</b><span>triangulate the portal</span></li>
-              <li>${img('egg')}<b>THE END</b><span>pray for a fast perch</span></li>
+              <li>${img('grass')}<b>SEED</b><span>Hold to roll a seed. mod 4 sets the difficulty</span></li>
+              <li>${img('rod')}<b>FORTRESS</b><span>Click the blazes. Each rod is a coin flip</span></li>
+              <li>${img('ingot')}<b>BASTION</b><span>Raid or barter: same mean, different risk</span></li>
+              <li>${img('eye')}<b>STRONGHOLD</b><span>Triangulate the portal on the map</span></li>
+              <li>${img('egg')}<b>THE END</b><span>Stop the perch wheel and hope</span></li>
             </ol>
             <div class="title-cta" id="actions"></div>
           </div>
@@ -335,7 +360,7 @@
     renderBoard();
     drawBlockHistogram($('#hist'));
     const cta = $('#actions');
-    const b = setPrimary('START RUN', () => { primary = null; play(); }, { big: true });
+    const b = setPrimary('START RUN', () => { keyCtl = null; play(); }, { big: true });
     cta.insertAdjacentHTML('beforeend', '<span class="hint blink">INSERT COIN · PRESS SPACE</span>');
     void b;
   }
@@ -455,35 +480,59 @@
       body: `
         <div class="seed-field">
           <label for="seed-out">Seed for the world generator</label>
-          <div class="seed-input" id="seed-out"><span class="caret"></span></div>
+          <button type="button" class="seed-input seed-hold" id="seed-out">
+            <span class="seed-digits" id="seed-digits">PRESS AND HOLD TO ROLL</span>
+          </button>
           <div class="mod-line" id="mod-line"></div>
         </div>
         <div class="diff-cards" id="diff-cards">${cards}</div>
-        <div id="overworld-slot"></div>`,
+        <div class="overworld-row" id="overworld-row"></div>`,
     });
     renderSide();
-    await action('GENERATE WORLD');
+    objective(`Press and hold the seed box${orKey('hold SPACE')}. Let go to lock in your world.`, 'grass');
 
-    const out = $('#seed-out');
-    out.classList.add('rolling');
-    const t0 = performance.now();
-    while (performance.now() - t0 < (RM ? 100 : 1100)) {
-      out.textContent = Sim.randomSeed().toString();
-      Sound.roll();
-      await new Promise(r => setTimeout(r, 50));
-    }
-    const seed = Sim.randomSeed();
+    // Hold to churn random seeds; release to keep the last one.
+    const box = $('#seed-out'), digits = $('#seed-digits');
+    const seed = await new Promise(resolve => {
+      let rolling = false, timer = 0, last = null;
+      const start = () => {
+        if (rolling || box.disabled) return;
+        rolling = true;
+        box.classList.add('rolling');
+        objective('Rolling… let go to lock it in.', 'grass');
+        const loop = () => {
+          last = Sim.randomSeed();
+          digits.textContent = last.toString();
+          Sound.roll();
+          timer = setTimeout(loop, 40);
+        };
+        loop();
+      };
+      const stop = () => {
+        if (!rolling) return;
+        rolling = false;
+        clearTimeout(timer);
+        box.classList.remove('rolling');
+        box.classList.add('locked');
+        box.disabled = true;
+        setKey(null);
+        resolve(last);
+      };
+      box.addEventListener('pointerdown', e => { e.preventDefault(); try { box.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ } start(); });
+      box.addEventListener('pointerup', stop);
+      box.addEventListener('pointercancel', stop);
+      setKey({ down: start, up: stop });
+    });
+    objective(null);
     const d = Sim.difficultyFromSeed(seed);
     run.seed = seed;
-    out.classList.remove('rolling');
-    out.textContent = seed.toString();
+    digits.textContent = seed.toString();
     Sound.tick();
 
     await sleep(250);
     const q = (seed - BigInt(d)) / 4n;
     $('#mod-line').innerHTML = `<span class="c-muted">seed</span> = 4 × ${q} + <b>${d}</b> &nbsp;&rArr;&nbsp; seed mod 4 = <b>${d}</b>`;
 
-    // scan across the cards, land on the result
     const cardEls = [...document.querySelectorAll('.diff-card')];
     const hops = 8 + d;
     for (let i = 0; i <= hops; i++) {
@@ -499,14 +548,19 @@
     setDifficulty(d);
     Sound.good();
     renderSide();
-    await sleep(500);
+    await sleep(450);
 
-    // Overworld split
+    // Overworld split + the portal you click to leave
     const ow = Sim.stageOverworld(Math.random);
     run.stages.overworld = ow;
     const o = C.overworld;
     const z = (ow.time - o.mean) / o.sd;
-    $('#overworld-slot').innerHTML = `
+    const frame = [];
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 4; x++) {
+      const inner = x > 0 && x < 3 && y > 0 && y < 4;
+      frame.push(`<i class="${inner ? 'pin' : 'obs'}"></i>`);
+    }
+    $('#overworld-row').innerHTML = `
       <div class="card grid-2">
         <div>
           <div class="card-head"><span>OVERWORLD → PORTAL</span><b class="mono">${fmtS(ow.time)}</b></div>
@@ -519,15 +573,38 @@
           z = (x − μ) / σ = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b><br>
           <span class="k">Faster than ${pct(1 - Sim.phi(z), 0)} of overworlds</span>
         </div>
-      </div>`;
+      </div>
+      <button type="button" class="portal" id="portal" aria-label="Light the nether portal">
+        <span class="portal-frame">${frame.join('')}</span>
+        <span class="portal-cap">CLICK TO LIGHT</span>
+      </button>`;
     await sleep(80);
-    document.querySelector('#overworld-slot .chart').classList.add('revealed');
+    document.querySelector('#overworld-row .chart').classList.add('revealed');
     await split('overworld', ow.time);
     finishSplit('overworld');
-    await action('ENTER THE NETHER');
+
+    const portal = $('#portal');
+    portal.classList.add('ready');
+    objective(`${TOUCH ? 'Tap' : 'Click'} the portal${orKey('press SPACE')} to light it and enter the Nether.`, 'obsidian');
+    reveal(portal);
+    await new Promise(resolve => {
+      const light = () => {
+        if (portal.classList.contains('lit')) return;
+        setKey(null);
+        portal.classList.add('lit');
+        portal.querySelector('.portal-cap').textContent = 'WHOOOSH';
+        Sound.whoosh();
+        Sound.ping();
+        setTimeout(resolve, RM ? 100 : 900);
+      };
+      portal.addEventListener('click', light);
+      setKey({ press: light });
+    });
+    objective(null);
   }
 
   // ---------------------------------------------------------------- 2. fortress
+  const BLAZE_HP = 2;
   async function stageFortress() {
     const d = run.difficulty, f = C.fortress;
     const n = f.blazes[d], p = f.rodChance, need = f.rodsNeeded;
@@ -539,13 +616,18 @@
       theme: 'nether',
       stage: 2,
       title: 'Nether Fortress',
-      lede: `${n} blazes guard the fortress. Each drops a rod with probability ½, and you need ${need}. Strike them one at a time.`,
+      lede: `${n} blazes guard the fortress. Each one drops a rod with probability ½, and you need ${need}.`,
       body: `
         <div class="grid-2">
           <div>
-            <div class="blazes" id="blazes">${Array.from({ length: n }, (_, i) =>
-              `<button type="button" class="blaze" data-i="${i}" aria-label="Blaze ${i + 1}">${img('blaze')}<span>BLAZE</span></button>`).join('')}</div>
-            <div class="rod-count" id="rods">${Array.from({ length: n }, () => '<span class="slot"></span>').join('')}</div>
+            <div class="arena" id="arena" aria-label="Blaze arena">
+              ${Array.from({ length: n }, (_, i) => `
+                <button type="button" class="mob" data-i="${i}" aria-label="Blaze ${i + 1}">
+                  ${img('blaze')}
+                  <span class="hp">${'<i></i>'.repeat(BLAZE_HP)}</span>
+                </button>`).join('')}
+            </div>
+            <div class="rod-count" id="rods">${Array.from({ length: n }, () => '<span class="slot"></span>').join('')}<span class="rod-note" id="rod-note">0 / ${need} rods</span></div>
           </div>
           <div class="card">
             <div class="live-p"><span class="lbl">P(PASS | SO FAR)</span><span class="big c-good" id="ppass">${pct(pPass)}</span></div>
@@ -553,35 +635,72 @@
             <div style="height:14px"></div>
             ${Charts.binomial({ n, p, need, pmf: k => Sim.binomPmf(n, p, k) })}
             <div class="formula">R ~ Binomial(n = ${n}, p = ${p})<br>P(R ≥ ${need}) = <b>${pct(pPass)}</b><br>
-            <span class="k">Under ${need} rods: +${fmtS(f.failPenalty[d])} hunting more blazes</span></div>
+            <span class="k">Under ${need} rods: +${fmtS(f.failPenalty[d])} hunting more blazes.<br>Your aim doesn't change the odds: every rod is still a coin flip.</span></div>
           </div>
         </div>
         <div id="fortress-result"></div>`,
     });
     renderSide();
+    objective(`${TOUCH ? 'Tap' : 'Click'} the blazes to fight them. Each takes ${BLAZE_HP} hits.${TOUCH ? '' : ' SPACE hits the nearest one.'}`, 'blaze');
+    reveal($('#arena'));
 
-    const blazes = [...document.querySelectorAll('.blaze')];
+    const arena = $('#arena');
+    const mobs = [...arena.querySelectorAll('.mob')].map((el, i) => ({
+      el, i, hp: BLAZE_HP, alive: true,
+      x: 0, y: 0, vx: (Math.random() - 0.5) * 1.6, vy: (Math.random() - 0.5) * 1.2, ph: Math.random() * 6,
+    }));
     const rodSlots = [...document.querySelectorAll('#rods .slot')];
     const bars = [...document.querySelectorAll('.chart-binom .bk')];
-    let killed = 0, rods = 0, busy = false;
 
+    // Lay them out, then let them drift around the arena.
+    const size = 76;
+    const place = () => {
+      const W = arena.clientWidth - size, H = arena.clientHeight - size;
+      mobs.forEach((m, i) => {
+        m.x = (W / Math.max(1, n - 1)) * i * 0.9 + W * 0.05;
+        m.y = H * (0.2 + 0.6 * Math.random());
+      });
+    };
+    place();
+    let raf = 0;
+    const speed = RM ? 0.25 : 1;
+    const tick = t => {
+      const W = arena.clientWidth - size, H = arena.clientHeight - size;
+      mobs.forEach(m => {
+        if (!m.alive) return;
+        m.x += m.vx * speed; m.y += m.vy * speed;
+        if (m.x < 0 || m.x > W) { m.vx *= -1; m.x = Math.max(0, Math.min(W, m.x)); }
+        if (m.y < 0 || m.y > H) { m.vy *= -1; m.y = Math.max(0, Math.min(H, m.y)); }
+        m.vx += (Math.random() - 0.5) * 0.08; m.vy += (Math.random() - 0.5) * 0.08;
+        m.vx = Math.max(-1.8, Math.min(1.8, m.vx)); m.vy = Math.max(-1.4, Math.min(1.4, m.vy));
+        const bob = Math.sin(t / 300 + m.ph) * 4;
+        m.el.style.transform = `translate(${m.x.toFixed(1)}px, ${(m.y + bob).toFixed(1)}px)`;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    let killed = 0, rods = 0;
     await new Promise(resolve => {
-      const strike = async el => {
-        if (busy || killed >= n) return;
-        const target = el && !el.disabled ? el : blazes.find(b => !b.disabled);
-        if (!target) return;
-        busy = true;
-        target.disabled = true;
-        target.classList.add('hit');
+      const hit = m => {
+        if (!m || !m.alive) return;
+        m.hp--;
+        m.el.querySelectorAll('.hp i')[m.hp].classList.add('lost');
+        m.el.classList.remove('hurt'); void m.el.offsetWidth; m.el.classList.add('hurt');
+        m.vx = -m.vx * 1.4; m.vy = -m.vy * 1.4;
         Sound.hit();
-        await sleep(240);
+        if (m.hp > 0) return;
+
+        // dead: reveal the next pre-rolled drop
+        m.alive = false;
         const drop = res.drops[killed];
         killed++;
-        target.classList.add('done', drop ? 'drop' : 'nodrop');
-        target.innerHTML = drop ? `${img('rod', 'loot')}<span>+1 ROD</span>` : `${img('blaze-dim')}<span>NOTHING</span>`;
+        m.el.disabled = true;
+        m.el.classList.add('dead', drop ? 'drop' : 'nodrop');
+        m.el.innerHTML = drop ? `${img('rod', 'loot')}<span class="tag">+1 ROD</span>` : `<span class="puff"></span><span class="tag">NOTHING</span>`;
         if (drop) { rodSlots[rods].innerHTML = img('rod'); rods++; Sound.rod(); } else Sound.miss();
+        $('#rod-note').textContent = `${rods} / ${need} rods`;
 
-        // conditional probability + which totals are still possible
         const remaining = n - killed;
         const pNow = Sim.binomAtLeast(remaining, p, need - rods);
         const el2 = $('#ppass');
@@ -589,22 +708,30 @@
         el2.className = `big ${pNow >= 0.5 ? 'c-good' : 'c-bad'}`;
         $('#pmeter').style.setProperty('--v', pNow);
         $('#pmeter').style.setProperty('--c', pNow >= 0.5 ? 'var(--green)' : 'var(--red)');
-        bars.forEach(b => {
-          const k = +b.dataset.k;
-          b.classList.toggle('impossible', k < rods || k > rods + remaining);
-        });
-        busy = false;
+        bars.forEach(b => b.classList.toggle('impossible', +b.dataset.k < rods || +b.dataset.k > rods + remaining));
+        if (remaining > 0) {
+          objective(remaining === 1 ? 'One blaze left.' : `${remaining} blazes left. P(pass) is now ${pct(pNow)}.`, 'blaze');
+        }
         if (killed >= n) {
           bars.forEach(b => b.classList.toggle('picked', +b.dataset.k === rods));
-          clearActions();
+          setKey(null);
           resolve();
         }
       };
-      blazes.forEach(b => b.addEventListener('click', () => strike(b)));
-      setPrimary('STRIKE', () => strike(null), { variant: 'primary' });
+      mobs.forEach(m => m.el.addEventListener('pointerdown', e => { e.preventDefault(); hit(m); }));
+      // keyboard: hit the blaze nearest the arena's centre
+      setKey({
+        press: () => {
+          const cx = arena.clientWidth / 2, cy = arena.clientHeight / 2;
+          const alive = mobs.filter(m => m.alive).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+          hit(alive[0]);
+        },
+      });
     });
+    await sleep(500);
+    cancelAnimationFrame(raf);
+    objective(null);
 
-    await sleep(300);
     const out = $('#fortress-result');
     if (res.success) {
       out.innerHTML = `<div class="banner c-good">${img('rod')} ${rods} RODS · PASSED <span class="num">+${fmtS(f.baseTime)}</span></div>`;
@@ -623,15 +750,15 @@
   // ---------------------------------------------------------------- 3. bastion
   async function stageBastion() {
     const d = run.difficulty, b = C.bastion;
-    const pf = b.findChance, pd = b.deathChance[d];
-    const res = Sim.stageBastion(d, Math.random);
-    run.stages.bastion = res;
+    const pf = b.findChance, pd = b.deathChance[d], D_ = b.deathPenalty[d];
+    const barter = Sim.barterCost(d);
+    let res = Sim.stageBastion(d, Math.random);
     const nodes = {
       root: { x: 4, y: 99, label: 'SEARCH', sub: `base +${fmtM(b.baseTime)}` },
       found: { x: 256, y: 40, label: 'BASTION', sub: `p = ${pf.toFixed(2)}`, icon: 'ingot' },
       none: { x: 256, y: 172, label: 'NOTHING', sub: `p = ${(1 - pf).toFixed(2)}`, icon: 'blaze-dim' },
       live: { x: 508, y: 4, label: 'SURVIVE', sub: `${(pf * (1 - pd)).toFixed(2)} · +0:00`, icon: 'pearl' },
-      die: { x: 508, y: 76, label: 'DIE', sub: `${(pf * pd).toFixed(2)} · +${fmtM(b.deathPenalty[d])}`, icon: 'skull' },
+      die: { x: 508, y: 76, label: 'DIE', sub: `${(pf * pd).toFixed(2)} · +${fmtM(D_)}`, icon: 'skull' },
       ender: { x: 508, y: 172, label: 'ENDERMEN', sub: `${(1 - pf).toFixed(2)} · +${fmtM(b.noBastionPenalty)}`, icon: 'pearl' },
     };
     const edges = [
@@ -642,18 +769,19 @@
       { id: 'e-ender', from: 'none', to: 'ender', p: '1' },
     ];
     const eTime = Sim.expectedSplits(d).bastion;
+    const sdRaid = D_ * Math.sqrt(pd * (1 - pd));
 
     scene({
       theme: 'bastion',
       stage: 3,
       title: 'Bastion Remnant',
-      lede: `Pearls come fastest from a bastion, if there is one and you get out alive. On ${D[d]}, ${pct(pd, 0)} of raids end in a respawn.`,
+      lede: `You need ender pearls. A bastion is the fastest source, if there is one nearby. On ${D[d]}, ${pct(pd, 0)} of raids end in a respawn.`,
       body: `
         <div class="card">
           <div class="card-head"><span>PROBABILITY TREE</span><b class="mono">E[time] = ${fmtS(eTime)}</b></div>
           <div class="scroll-x">${Charts.tree({ nodes, edges, w: 680, h: 230 })}</div>
-          <div class="formula">E[time] = ${fmtM(b.baseTime)} + ${(1 - pf).toFixed(2)}·${fmtM(b.noBastionPenalty)} + ${pf.toFixed(2)}·${pd.toFixed(2)}·${fmtM(b.deathPenalty[d])} = <b>${fmtS(eTime)}</b></div>
         </div>
+        <div id="bastion-choice"></div>
         <div id="bastion-result"></div>`,
     });
     renderSide();
@@ -662,6 +790,7 @@
     const off = (...ids) => ids.forEach(id => node(id).classList.add('off'));
     on('root');
 
+    objective(`Scout the basalt deltas for a bastion. There's an ${pct(pf, 0)} chance one is nearby.`, 'ingot');
     await action('SEARCH THE WASTES');
     node('found').classList.add('thinking');
     node('none').classList.add('thinking');
@@ -671,6 +800,7 @@
 
     const out = $('#bastion-result');
     if (!res.found) {
+      run.stages.bastion = res;
       on('e-none', 'none', 'e-ender', 'ender');
       node('ender').classList.add('bad');
       off('e-found', 'found', 'e-live', 'live', 'e-die', 'die');
@@ -685,13 +815,67 @@
     on('e-found', 'found');
     off('e-none', 'none', 'e-ender', 'ender');
     Sound.ping();
-    await action('RAID IT');
+
+    // The decision: same expected value, different variance.
+    const distRow = (p, label, cls) => `<div class="dist-row ${cls}"><span class="dist-bar" style="--v:${p}"></span><span class="dist-p">${pct(p, 0)}</span><span class="dist-l">${label}</span></div>`;
+    $('#bastion-choice').innerHTML = `
+      <div class="choices">
+        <button type="button" class="choice" data-c="raid">
+          <span class="choice-key">1</span>
+          <span class="choice-head">${img('skull')}<b>RAID IT</b></span>
+          <span class="choice-sub">Fast if you live. Brutal if you don't.</span>
+          ${distRow(1 - pd, '+0:00', 'good')}
+          ${distRow(pd, `+${fmtM(D_)} respawn`, 'bad')}
+          <span class="choice-stats mono">E = +${fmtS(pd * D_)} &nbsp; SD = ${fmtS(sdRaid)}</span>
+        </button>
+        <button type="button" class="choice" data-c="barter">
+          <span class="choice-key">2</span>
+          <span class="choice-head">${img('ingot')}<b>BARTER</b></span>
+          <span class="choice-sub">Trade gold with piglins. Slow, but certain.</span>
+          ${distRow(1, `+${fmtS(barter)} guaranteed`, 'gold')}
+          <span class="choice-stats mono">E = +${fmtS(barter)} &nbsp; SD = 0:00.0</span>
+        </button>
+      </div>`;
+    objective(`Your call: both cost the same on average. Raiding is a gamble, bartering is a sure thing. Pick one${orKey('press 1 or 2')}.`, 'ingot');
+    reveal($('#bastion-choice'));
+
+    const choice = await new Promise(resolve => {
+      const btns = [...document.querySelectorAll('.choice')];
+      const pick = c => {
+        document.removeEventListener('keydown', onKey);
+        btns.forEach(x => { x.disabled = true; x.classList.toggle('picked', x.dataset.c === c); x.classList.toggle('passed', x.dataset.c !== c); });
+        Sound.click();
+        resolve(c);
+      };
+      const onKey = e => {
+        if (e.key === '1' || e.code === 'ArrowLeft') pick('raid');
+        if (e.key === '2' || e.code === 'ArrowRight') pick('barter');
+      };
+      btns.forEach(x => x.addEventListener('click', () => pick(x.dataset.c)));
+      document.addEventListener('keydown', onKey);
+      setKey(null);
+    });
+    objective(null);
+
+    if (choice === 'barter') {
+      res = Sim.applyBarter(res, d);
+      run.stages.bastion = res;
+      node('found').querySelector('.node-sub').textContent = 'bartered';
+      off('e-live', 'live', 'e-die', 'die');
+      Sound.coin();
+      out.innerHTML = `<div class="banner c-gold">${img('ingot')} BARTERED FOR PEARLS <span class="num">+${fmtS(res.time)}</span></div>`;
+      await split('bastion', res.time);
+      finishSplit('bastion');
+      await action('FOLLOW THE EYES');
+      return;
+    }
+
+    run.stages.bastion = res;
     node('live').classList.add('thinking');
     node('die').classList.add('thinking');
     for (let i = 0; i < 10; i++) { Sound.tick(); await sleep(95); }
     node('live').classList.remove('thinking');
     node('die').classList.remove('thinking');
-
     if (res.died) {
       on('e-die', 'die');
       node('die').classList.add('bad');
@@ -705,7 +889,7 @@
       node('live').classList.add('good');
       off('e-die', 'die');
       Sound.good();
-      out.innerHTML = `<div class="banner c-good">${img('pearl')} PEARLS SECURED <span class="num">+${fmtS(res.time)}</span></div>`;
+      out.innerHTML = `<div class="banner c-good">${img('pearl')} RAIDED AND SURVIVED <span class="num">+${fmtS(res.time)}</span></div>`;
       await split('bastion', res.time);
     }
     finishSplit('bastion');
@@ -719,54 +903,96 @@
     run.stages.stronghold = res;
     const z = (res.time - s.mean) / s.sd;
 
-    // map geometry: farther strongholds = longer travel
+    // Map geometry: farther strongholds mean longer travel.
     const W = 360, H = 220;
-    const p1 = { x: 54, y: 188 }, p2 = { x: 138, y: 196 };
+    const p1 = { x: 48, y: 190 };
     const frac = Math.min(1, Math.max(0, (res.time - (s.mean - 3 * s.sd)) / (6 * s.sd)));
-    const ang = -Math.PI / 2 + (Math.random() - 0.2) * 0.9;
-    const dist = 70 + frac * 120;
-    const sx = Math.min(W - 24, Math.max(24, p2.x + Math.cos(ang) * dist));
-    const sy = Math.min(H - 40, Math.max(22, p2.y + Math.sin(ang) * dist));
+    const ang = -Math.PI / 2 + (Math.random() * 0.9 - 0.15);
+    const dist = 90 + frac * 110;
+    const S = {
+      x: Math.round(Math.min(W - 30, Math.max(60, p1.x + 60 + Math.cos(ang) * dist))),
+      y: Math.round(Math.min(H - 70, Math.max(26, p1.y + Math.sin(ang) * dist))),
+    };
+    const defaultP2 = { x: Math.min(W - 20, p1.x + 130), y: 196 };
 
     scene({
       theme: 'stronghold',
       stage: 4,
       title: 'Stronghold',
-      lede: 'Throw an eye, walk sideways, throw another. Where the two lines cross is the portal room. Travel time is normally distributed.',
+      lede: 'Throw an eye of ender, walk somewhere else, and throw another. The portal room is where the two lines cross.',
       body: `
         <div class="grid-2 even">
           <div class="card">
             <div class="card-head"><span>TRIANGULATION</span><span class="eye-tray" id="eyes">${img('eye')}${img('eye')}</span></div>
-            ${Charts.triMap({ p1, p2, s: { x: Math.round(sx), y: Math.round(sy) }, w: W, h: H })}
+            <div class="map-wrap" id="map-wrap">${Charts.triMap({ p1, p2: defaultP2, s: S, w: W, h: H })}</div>
+            <div class="map-msg" id="map-msg"></div>
           </div>
           <div class="card" id="sh-stats">
             <div class="card-head"><span>TRAVEL TIME</span><b class="mono" id="sh-time">?</b></div>
             ${Charts.normal({ mean: s.mean, sd: s.sd, lo: s.mean - 3.2 * s.sd, hi: s.mean + 3.2 * s.sd, value: res.time, cols: 40, w: 420, h: 170, ticks: 0.5, tickFmt: t => fmtM(t), label: fmtS(res.time) })}
-            <div class="formula" id="sh-formula">T ~ N(μ = ${fmtM(s.mean)}, σ = ${Math.round(s.sd * 60)}s)</div>
+            <div class="formula" id="sh-formula">T ~ N(μ = ${fmtM(s.mean)}, σ = ${Math.round(s.sd * 60)}s)<br><span class="k">How far away it is depends on the world, not on your throws.</span></div>
           </div>
         </div>`,
     });
     renderSide();
+    const svg = document.querySelector('.chart-map');
     const eyes = [...document.querySelectorAll('#eyes img')];
+    const el = id => document.getElementById(id);
+    const setLine = (id, a, b2) => { const l = el(id); l.setAttribute('x1', a.x); l.setAttribute('y1', a.y); l.setAttribute('x2', b2.x); l.setAttribute('y2', b2.y); };
+    const rayEnd = a => { const dx = S.x - a.x, dy = S.y - a.y, L = Math.hypot(dx, dy); return { x: a.x + dx / L * 600, y: a.y + dy / L * 600 }; };
+    const toSvg = e => {
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX; pt.y = e.clientY;
+      const r = pt.matrixTransform(svg.getScreenCTM().inverse());
+      return { x: Math.max(8, Math.min(W - 8, r.x)), y: Math.max(8, Math.min(H - 8, r.y)) };
+    };
+    // one-shot map click (or SPACE for a sensible default)
+    const mapClick = (msg, fallback) => new Promise(resolve => {
+      svg.classList.add('clickable');
+      objective(msg, 'eye');
+      const done = pt => { svg.removeEventListener('pointerdown', onDown); svg.classList.remove('clickable'); setKey(null); resolve(pt); };
+      const onDown = e => { e.preventDefault(); done(toSvg(e)); };
+      svg.addEventListener('pointerdown', onDown);
+      setKey({ press: () => done(fallback()) });
+    });
 
-    await action('THROW EYE OF ENDER');
+    el('pt1').classList.add('on');
+    await mapClick(`${TOUCH ? 'Tap' : 'Click'} the map${orKey('press SPACE')} to throw your first eye from where you stand.`, () => p1);
     eyes[0].classList.add('thrown'); Sound.whoosh();
-    document.getElementById('pt1').classList.add('on');
-    document.getElementById('ray1').classList.add('on');
+    el('ray1').classList.add('on');
     await sleep(700);
 
-    await action('THROW AGAIN');
-    document.getElementById('walk').classList.add('on');
+    let p2 = await mapClick(`Now walk: ${TOUCH ? 'tap' : 'click'} a spot on the map to throw the second eye from there. Farther apart is more accurate.`, () => defaultP2);
+    if (Math.hypot(p2.x - p1.x, p2.y - p1.y) < 30) p2 = defaultP2;
+    if (Math.hypot(p2.x - S.x, p2.y - S.y) < 24) p2 = { x: Math.max(8, S.x - 60), y: Math.min(H - 8, S.y + 60) };
+    setLine('walk', p1, p2);
+    setLine('ray2', p2, rayEnd(p2));
+    setLine('travel', p2, S);
+    const pt2 = el('pt2');
+    pt2.querySelector('rect').setAttribute('x', p2.x - 5);
+    pt2.querySelector('rect').setAttribute('y', p2.y - 5);
+    pt2.querySelector('text').setAttribute('x', p2.x);
+    pt2.querySelector('text').setAttribute('y', Math.min(H - 4, p2.y + 20));
+    el('walk').classList.add('on');
     await sleep(250);
     eyes[1].classList.add('thrown'); Sound.whoosh();
-    document.getElementById('pt2').classList.add('on');
-    document.getElementById('ray2').classList.add('on');
+    pt2.classList.add('on');
+    el('ray2').classList.add('on');
     await sleep(750);
-    document.getElementById('target').classList.add('on');
+
+    const guess = await mapClick(`${TOUCH ? 'Tap' : 'Click'} where the two lines cross to dig down to the portal room.`, () => S);
+    const off = Math.hypot(guess.x - S.x, guess.y - S.y);
+    svg.insertAdjacentHTML('beforeend', `<g class="guess"><rect x="${guess.x - 7}" y="${guess.y - 1.5}" width="14" height="3"/><rect x="${guess.x - 1.5}" y="${guess.y - 7}" width="3" height="14"/></g>`);
+    el('target').classList.add('on');
     Sound.ping();
+    const blocks = Math.round(off / 2);
+    $('#map-msg').innerHTML = off < 18
+      ? '<span class="c-good">Dead on. Perfect triangulation.</span>'
+      : `<span class="c-muted">Off by about ${blocks} blocks. The eyes lead you the rest of the way.</span>`;
     await sleep(300);
-    document.getElementById('travel').classList.add('on');
+    el('travel').classList.add('on');
     await sleep(500);
+    objective(null);
 
     $('#sh-time').textContent = fmtS(res.time);
     document.querySelector('#sh-stats .chart').classList.add('revealed');
@@ -794,25 +1020,27 @@
       theme: 'end',
       stage: 5,
       title: 'The End',
-      lede: 'The dragon perches when it wants to. Every outcome below is equally likely, so there is nothing to do but spin and hope.',
+      lede: 'The dragon circles the pillars and perches whenever it wants. Every perch time below is equally likely.',
       body: `
+        <div class="end-sky" id="end-sky">${img('dragon', 'dragon')}</div>
         <div class="card">
           <div class="card-head"><span>PERCH TIME</span><b class="mono">U{${opts.map(o => o.toFixed(1)).join(', ')}}</b></div>
-          <div class="wheel" id="wheel">${opts.map(o => `
-            <div class="slot"><span class="bar"></span><span class="t">${fmtM(o)}</span><span class="p">1/${opts.length}</span></div>`).join('')}
-          </div>
+          <button type="button" class="wheel" id="wheel" aria-label="Perch wheel: click to stop">${opts.map(o => `
+            <span class="slot"><span class="bar"></span><span class="t">${fmtM(o)}</span><span class="p">1/${opts.length}</span></span>`).join('')}
+          </button>
           <div style="height:14px"></div>
           <div class="formula">P(X = x) = 1/${opts.length} = <b>${pct(1 / opts.length, 0)}</b> each &nbsp;·&nbsp; E[X] = <b>${fmtM(mean)}</b> &nbsp;·&nbsp; Var(X) = <b>${variance.toFixed(2)}</b> min²</div>
         </div>
-        <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap" id="end-result">${img('egg', 'egg')}</div>`,
+        <div class="end-result" id="end-result"></div>`,
     });
     renderSide();
-    const slots = [...document.querySelectorAll('#wheel .slot')];
+    const wheel = $('#wheel');
+    const slots = [...wheel.querySelectorAll('.slot')];
+    objective(`The wheel is spinning. ${TOUCH ? 'Tap' : 'Click'} it${orKey('press SPACE')} to call the perch. Timing won't help: it's still uniform.`, 'egg');
+    reveal(wheel);
 
-    // Spin until the player hits STOP, then decelerate onto the pre-rolled result.
-    let i = 0, stopping = false, delay = 55;
+    let i = 0, stopping = false, delay = 60;
     await new Promise(resolve => {
-      let timer = null;
       const spin = () => {
         slots.forEach(s => s.classList.remove('lit'));
         slots[i % opts.length].classList.add('lit');
@@ -823,19 +1051,27 @@
           delay = Math.min(320, delay * 1.18);
         }
         i++;
-        timer = setTimeout(spin, delay);
+        setTimeout(spin, delay);
       };
-      setPrimary('SPIN', () => {
-        spin();
-        setPrimary('STOP', () => { stopping = true; clearActions(); }, { variant: 'gold' });
-      }, { variant: 'primary' });
-      void timer;
+      const stop = () => {
+        if (stopping) return;
+        stopping = true;
+        setKey(null);
+        wheel.classList.add('stopping');
+        $('#end-sky').classList.add('diving');
+        objective('Slowing down…', 'egg');
+      };
+      wheel.addEventListener('click', stop);
+      setKey({ press: stop });
+      setTimeout(spin, 300);
     });
+    objective(null);
+    wheel.disabled = true;
     slots.forEach(s => s.classList.remove('lit'));
     slots[target].classList.add('picked');
+    $('#end-sky').classList.add('perched');
     Sound.fanfare();
-    $('#end-result').insertAdjacentHTML('beforeend',
-      `<div class="banner c-gold">DRAGON PERCHED · ONE-CYCLE <span class="num">+${fmtS(res.time)}</span></div>`);
+    $('#end-result').innerHTML = `<div class="banner c-gold">DRAGON PERCHED · ONE-CYCLE <span class="num">+${fmtS(res.time)}</span></div>`;
     await split('dragon', res.time);
     finishSplit('dragon');
     run.active = false;
