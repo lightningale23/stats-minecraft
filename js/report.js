@@ -113,16 +113,17 @@
     rodRows.push(['Time if fail', ...f.failPenalty.map(t => `+${fmtM(t)}`)]);
     const rods = table(['Rods R', ...D.map((d, i) => `<span class="${DKEY[i]}">${d} (n=${f.blazes[i]})</span>`)], rodRows);
 
+    const cell = (prob, time) => `${prob}<br><span class="dim">${time}</span>`;
     const bastRows = strategy === 'barter'
       ? [
-        ['Bastion found → barter', ...D.map((_, d) => `${b.findChance} · +${fmtS(b.baseTime + b.deathChance[d] * b.deathPenalty[d])}`)],
-        ['No bastion → endermen', ...D.map(() => `${dp(1 - b.findChance, 2)} · +${fmtM(b.baseTime + b.noBastionPenalty)}`)],
+        ['Bastion found → barter', ...D.map((_, d) => cell(b.findChance, `+${fmtS(b.baseTime + b.deathChance[d] * b.deathPenalty[d])}`))],
+        ['No bastion → endermen', ...D.map(() => cell(dp(1 - b.findChance, 2), `+${fmtM(b.baseTime + b.noBastionPenalty)}`))],
       ]
       : [
         ['P(die | found)', ...b.deathChance.map(p => dp(p, 2))],
-        ['Found, survive', ...D.map((_, d) => `${b.findChance} × ${dp(1 - b.deathChance[d], 2)} = ${dp(b.findChance * (1 - b.deathChance[d]), 2)} · +${fmtM(b.baseTime)}`)],
-        ['Found, die', ...D.map((_, d) => `${b.findChance} × ${dp(b.deathChance[d], 2)} = ${dp(b.findChance * b.deathChance[d], 2)} · +${fmtM(b.baseTime + b.deathPenalty[d])}`)],
-        ['No bastion → endermen', ...D.map(() => `${dp(1 - b.findChance, 2)} · +${fmtM(b.baseTime + b.noBastionPenalty)}`)],
+        ['Found, survive', ...D.map((_, d) => cell(`${b.findChance} × ${dp(1 - b.deathChance[d], 2)} = ${dp(b.findChance * (1 - b.deathChance[d]), 2)}`, `+${fmtM(b.baseTime)}`))],
+        ['Found, die', ...D.map((_, d) => cell(`${b.findChance} × ${dp(b.deathChance[d], 2)} = ${dp(b.findChance * b.deathChance[d], 2)}`, `+${fmtM(b.baseTime + b.deathPenalty[d])}`))],
+        ['No bastion → endermen', ...D.map(() => cell(dp(1 - b.findChance, 2), `+${fmtM(b.baseTime + b.noBastionPenalty)}`))],
       ];
     const bast = table(['Outcome', ...D.map((d, i) => `<span class="${DKEY[i]}">${d}</span>`)], bastRows);
 
@@ -166,7 +167,7 @@ O + S ~ N(μ = ${o.mean} + ${s.mean} = ${o.mean + s.mean},  σ = √(${o.sd}² +
         <p class="note">${strategy === 'barter'
           ? `A bastion is found with P = ${b.findChance}. Bartering costs the raid's expected death penalty: P(die) × penalty.`
           : `A bastion is found with P = ${b.findChance}. Given one is found, the chance of dying depends on Round 1. Multiplication rule: P(found and die) = P(found) × P(die | found).`}
-          Each cell shows probability · time added.</p>
+          Each cell shows the probability, with the time it adds underneath.</p>
         <div class="scroll-x">${bast}</div></div>
       <div class="mini-grid">
         <div class="mini-card"><h3>Travel times <small>normal</small></h3>${travel}</div>

@@ -1056,3 +1056,42 @@ details.raw summary { cursor: pointer; font-family: var(--f-display); font-size:
   .twoway-inputs label:nth-child(5) { grid-column: auto; }
   .mini-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* =====================================================================
+   Stats & report page: readable type. Pixel fonts stay on the game;
+   here everything except the page title uses a plain sans-serif.
+   ===================================================================== */
+body.report {
+  --f-body: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-display: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.report .stats-intro h1 { font-family: 'Silkscreen', ui-monospace, monospace; letter-spacing: 0.02em; }
+.report .stats-page h2 { font-size: 22px; font-weight: 700; letter-spacing: 0; text-shadow: none; margin-bottom: 14px; }
+.report .stats-page h3 { font-size: 17px; font-weight: 700; letter-spacing: 0; }
+.report .stats-page h3 small { font-size: 15px; font-weight: 400; }
+.report .stats-page p { font-size: 16px; color: #c9c9d3; line-height: 1.6; }
+.report .stats-page p b, .report .stats-page p strong { color: var(--text); font-weight: 600; }
+.report .stats-page p.note { font-size: 15px; color: #b4b4c0; }
+.report .stats-page p.cite { font-size: 14px; color: var(--muted); }
+.report .mini-card p { color: #c9c9d3; }
+.report .table { font-size: 14px; }
+.report .table th { font-family: var(--f-display); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: #a9a9b6; }
+.report .table td { color: #e4e4ea; }
+.report .work { font-size: 14px; line-height: 1.7; color: #e0e0e8; }
+.report .btn { font-size: 14px; letter-spacing: 0.02em; text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5); }
+.report .controls .btn { font-size: 13px; }
+.report .tab { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+.report .jump a { font-size: 13px; font-weight: 500; letter-spacing: 0; }
+.report .chips span { font-size: 14px; font-weight: 500; }
+.report .stat-tiles span { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+.report details.raw summary { font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.report .twoway-inputs label { font-size: 14px; color: #b4b4c0; }
+.report .controls label { font-size: 15px; color: #c9c9d3; }
+.report .legend { font-size: 14px; }
+.report .foot a { font-size: 13px; letter-spacing: 0; }
+.report .foot { font-size: 14px; }
+.report .mini-card .table th, .report .mini-card .table td { white-space: normal; }
+.report .mini-card .table td { padding: 8px 8px; }
