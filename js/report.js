@@ -22,6 +22,15 @@
   const choose = (n, k) => { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return Math.round(r); };
   const K = C.maxTickets;
 
+  // LaTeX via KaTeX (falls back to the raw source if the CDN is unreachable)
+  function tex(src, display = false) {
+    if (!globalThis.katex) return `<code class="tex-fallback">${esc(src)}</code>`;
+    return globalThis.katex.renderToString(src, { throwOnError: false, displayMode: display, output: 'html' });
+  }
+  const math = src => `<div class="math">${tex(src, true)}</div>`;
+  const tt = m => `${fmtM(m).replace(':', '{:}')}`;            // 12:34 for TeX
+  const ttS = m => `${fmtS(m).replace(':', '{:}')}`;
+
   let strategy = 'raid';
   let model = null;
   let good = 8;
@@ -75,7 +84,7 @@
       <div class="mini-grid">
         <div class="mini-card">
           <h3>Round 1 · World seed</h3>
-          <p>The game generates a random signed 64-bit integer, like a Minecraft world seed. <b>seed mod 4</b> picks the difficulty: 4 outcomes, each with probability <b>1/4</b>.</p>
+          <p>The game generates a random signed 64-bit integer, like a Minecraft world seed. ${tex('\\text{seed} \\bmod 4')} picks the difficulty: 4 outcomes, each with probability ${tex('\\tfrac14')}.</p>
           <p><b>Round 1 changes how Round 2 is played:</b> the difficulty sets how many blazes there are, the chance of dying in the bastion, the time penalties, and how long the dragon takes.</p>
         </div>
         <div class="mini-card">
@@ -100,29 +109,29 @@
     const maxN = Math.max(...f.blazes);
 
     const seed = table(['seed mod 4', 'Difficulty', 'Probability'],
-      D.map((d, i) => [i, `<span class="${DKEY[i]}">${d}</span>`, '1/4 = 0.25']));
+      D.map((d, i) => [i, `<span class="${DKEY[i]}">${d}</span>`, tex('\\dfrac14 = 0.25')]));
 
     const rodRows = [];
     for (let k = 0; k <= maxN; k++) {
-      rodRows.push([k, ...f.blazes.map(n => (k > n ? '' : `${choose(n, k)}/${2 ** n} = ${dp(choose(n, k) / 2 ** n)}`))]);
+      rodRows.push([k, ...f.blazes.map(n => (k > n ? '' : tex(`\\dfrac{${choose(n, k)}}{${2 ** n}} = ${dp(choose(n, k) / 2 ** n)}`)))]);
     }
-    rodRows.push(['<b>P(pass) = P(R ≥ 2)</b>', ...f.blazes.map(n => {
+    rodRows.push([`<b>${tex('P(R \\ge 2)')}</b>`, ...f.blazes.map(n => {
       const num = 2 ** n - 1 - n;
-      return `<b>${num}/${2 ** n} = ${dp(num / 2 ** n)}</b>`;
+      return `<b>${tex(`\\dfrac{${num}}{${2 ** n}} = ${dp(num / 2 ** n)}`)}</b>`;
     })]);
     rodRows.push(['Time if fail', ...f.failPenalty.map(t => `+${fmtM(t)}`)]);
     const rods = table(['Rods R', ...D.map((d, i) => `<span class="${DKEY[i]}">${d} (n=${f.blazes[i]})</span>`)], rodRows);
 
-    const cell = (prob, time) => `${prob}<br><span class="dim">${time}</span>`;
+    const cell = (prob, time) => `${tex(String(prob))}<br><span class="dim">${time}</span>`;
     const bastRows = strategy === 'barter'
       ? [
         ['Bastion found → barter', ...D.map((_, d) => cell(b.findChance, `+${fmtS(b.baseTime + b.deathChance[d] * b.deathPenalty[d])}`))],
         ['No bastion → endermen', ...D.map(() => cell(dp(1 - b.findChance, 2), `+${fmtM(b.baseTime + b.noBastionPenalty)}`))],
       ]
       : [
-        ['P(die | found)', ...b.deathChance.map(p => dp(p, 2))],
-        ['Found, survive', ...D.map((_, d) => cell(`${b.findChance} × ${dp(1 - b.deathChance[d], 2)} = ${dp(b.findChance * (1 - b.deathChance[d]), 2)}`, `+${fmtM(b.baseTime)}`))],
-        ['Found, die', ...D.map((_, d) => cell(`${b.findChance} × ${dp(b.deathChance[d], 2)} = ${dp(b.findChance * b.deathChance[d], 2)}`, `+${fmtM(b.baseTime + b.deathPenalty[d])}`))],
+        [tex('P(\\text{die} \\mid \\text{found})'), ...b.deathChance.map(p => tex(dp(p, 2)))],
+        ['Found, survive', ...D.map((_, d) => cell(`${b.findChance} \\times ${dp(1 - b.deathChance[d], 2)} = ${dp(b.findChance * (1 - b.deathChance[d]), 2)}`, `+${fmtM(b.baseTime)}`))],
+        ['Found, die', ...D.map((_, d) => cell(`${b.findChance} \\times ${dp(b.deathChance[d], 2)} = ${dp(b.findChance * b.deathChance[d], 2)}`, `+${fmtM(b.baseTime + b.deathPenalty[d])}`))],
         ['No bastion → endermen', ...D.map(() => cell(dp(1 - b.findChance, 2), `+${fmtM(b.baseTime + b.noBastionPenalty)}`))],
       ];
     const bast = table(['Outcome', ...D.map((d, i) => `<span class="${DKEY[i]}">${d}</span>`)], bastRows);
@@ -131,16 +140,18 @@
       D.map((d, i) => {
         const [lo, hi] = C.dragon.ranges[i];
         const v = []; for (let t = lo; t <= hi + 1e-9; t += C.dragon.step) v.push(fmtM(t));
-        return [`<span class="${DKEY[i]}">${d}</span>`, v.join(', '), `1/${v.length} = ${dp(1 / v.length, 2)}`];
+        return [`<span class="${DKEY[i]}">${d}</span>`, v.join(', '), tex(`\\dfrac{1}{${v.length}} = ${dp(1 / v.length, 2)}`)];
       }));
 
     const o = C.overworld, s = C.stronghold;
     const sig = Math.sqrt(o.sd ** 2 + s.sd ** 2);
     const travel = `
-      <div class="work">Overworld   O ~ N(μ = ${o.mean}, σ = ${o.sd}) minutes
-Stronghold  S ~ N(μ = ${s.mean}, σ = ${s.sd}) minutes
-O and S are independent, so means add and variances add:
-O + S ~ N(μ = ${o.mean} + ${s.mean} = ${o.mean + s.mean},  σ = √(${o.sd}² + ${s.sd}²) = ${dp(sig)})</div>`;
+      <p class="note">Overworld time O and stronghold time S (in minutes) are independent normals, so their means add and their variances add:</p>
+      ${math(`\\begin{aligned}
+        O &\\sim N(\\mu = ${o.mean},\\ \\sigma = ${o.sd}) \\\\
+        S &\\sim N(\\mu = ${s.mean},\\ \\sigma = ${s.sd}) \\\\
+        O + S &\\sim N\\!\\left(${o.mean} + ${s.mean},\\ \\sqrt{${o.sd}^2 + ${s.sd}^2}\\right) = N(${o.mean + s.mean},\\ ${dp(sig)})
+      \\end{aligned}`)}`;
 
     const chart = Sim.ticketChart();
     const ref = C.reference;
@@ -157,22 +168,24 @@ O + S ~ N(μ = ${o.mean} + ${s.mean} = ${o.mean + s.mean},  σ = √(${o.sd}² +
       <h2>THE RANDOMIZERS</h2>
       <div class="mini-grid">
         <div class="mini-card"><h3>Round 1 · Seed mod 4 <small>4 outcomes</small></h3>${seed}
-          <p class="note">2<sup>64</sup> is divisible by 4, so every remainder is exactly equally likely.</p></div>
+          <p class="note">${tex('2^{64}')} is divisible by 4, so every remainder is exactly equally likely.</p></div>
         <div class="mini-card"><h3>Dragon perch <small>5 outcomes · uniform</small></h3>${dragon}</div>
       </div>
-      <div class="mini-card wide"><h3>Blaze rods <small>R ~ Binomial(n, 0.5) · n depends on Round 1</small></h3>
-        <p class="note">P(R = k) = C(n, k) · 0.5<sup>k</sup> · 0.5<sup>n−k</sup> = C(n, k) / 2<sup>n</sup>. You pass with 2 or more rods: P(R ≥ 2) = 1 − P(R = 0) − P(R = 1).</p>
+      <div class="mini-card wide"><h3>Blaze rods <small>${tex('R \\sim \\text{Binomial}(n,\\ 0.5)')} · n depends on Round 1</small></h3>
+        ${math('P(R = k) = \\binom{n}{k}(0.5)^k(0.5)^{n-k} = \\frac{\\binom{n}{k}}{2^n} \\qquad P(R \\ge 2) = 1 - P(R=0) - P(R=1) = 1 - \\frac{1 + n}{2^n}')}
         <div class="scroll-x">${rods}</div></div>
       <div class="mini-card wide"><h3>Bastion <small>${strategy === 'barter' ? 'barter strategy' : 'raid strategy · conditional probability'}</small></h3>
         <p class="note">${strategy === 'barter'
           ? `A bastion is found with P = ${b.findChance}. Bartering costs the raid's expected death penalty: P(die) × penalty.`
-          : `A bastion is found with P = ${b.findChance}. Given one is found, the chance of dying depends on Round 1. Multiplication rule: P(found and die) = P(found) × P(die | found).`}
-          Each cell shows the probability, with the time it adds underneath.</p>
+          : `A bastion is found with P = ${b.findChance}. Given one is found, the chance of dying depends on Round 1, so the multiplication rule gives each outcome's probability:`}</p>
+        ${strategy === 'barter' ? math(`P(\\text{barter}) = ${b.findChance}, \\qquad \\text{cost} = P(\\text{die} \\mid \\text{found}) \\times \\text{penalty}`) : math('P(\\text{found} \\cap \\text{die}) = P(\\text{found}) \\cdot P(\\text{die} \\mid \\text{found})')}
+        <p class="note">Each cell shows the probability, with the time it adds underneath.</p>
         <div class="scroll-x">${bast}</div></div>
       <div class="mini-grid">
         <div class="mini-card"><h3>Travel times <small>normal</small></h3>${travel}</div>
         <div class="mini-card"><h3>Tickets from finish time</h3>
-          <p class="note">Times are compared with N(${ref.mean}, ${ref.sd}), fit from simulated runs: z = (time − ${ref.mean}) / ${ref.sd}, tickets = 10 − floor(10·Φ(z)). The fastest 10% earn 10 tickets, the slowest 10% earn 1.</p>
+          <p class="note">Finish times t are compared with N(${ref.mean}, ${ref.sd}), fit from simulated runs. The fastest 10% earn 10 tickets, the slowest 10% earn 1.</p>
+          ${math(`z = \\frac{t - ${ref.mean}}{${ref.sd}} \\qquad \\text{tickets} = 10 - \\left\\lfloor 10\\,\\Phi(z) \\right\\rfloor`)}
           ${tix}</div>
       </div>`;
   }
@@ -287,11 +300,11 @@ O + S ~ N(μ = ${o.mean} + ${s.mean} = ${o.mean + s.mean},  σ = √(${o.sd}² +
     return `${l.difficulty} → ${l.fortress.label} → ${l.bastion.label} → perch ${fmtM(l.dragon)}`;
   }
   function pathCalc(l) {
-    const parts = ['1/4', dp(l.fortress.p)];
+    const parts = ['\\frac14', dp(l.fortress.p)];
     if (l.bastion.key === 'survive' || l.bastion.key === 'die') parts.push(String(C.bastion.findChance), dp(l.bastion.cond, 2));
     else parts.push(dp(l.bastion.p, 2));
-    parts.push(`1/${Math.round(1 / l.pDragon)}`);
-    return parts.join(' × ');
+    parts.push(`\\frac{1}{${Math.round(1 / l.pDragon)}}`);
+    return parts.join(' \\times ');
   }
 
   function renderPaths() {
@@ -300,12 +313,12 @@ O + S ~ N(μ = ${o.mean} + ${s.mean} = ${o.mean + s.mean},  σ = √(${o.sd}² +
     const rows = leaves.map((l, i) => `
       <tr data-i="${i}" class="${i === selLeaf ? 'sel' : ''}">
         <td>${i + 1}</td><td class="${DKEY[l.d]}">${l.difficulty}</td><td>${l.fortress.label}</td><td>${l.bastion.label}</td><td>${fmtM(l.dragon)}</td>
-        <td>${pathCalc(l)}</td><td><b>${l.p.toFixed(6)}</b></td><td>${fmtS(l.c)}</td><td>${fmtS(l.eTime)}</td>
+        <td>${tex(pathCalc(l))}</td><td><b>${l.p.toFixed(6)}</b></td><td>${fmtS(l.c)}</td><td>${fmtS(l.eTime)}</td>
         <td>${dp(l.pk.slice(good).reduce((a, v) => a + v, 0))}</td><td>${l.eTix.toFixed(3)}</td>
       </tr>`).join('');
     $('#paths').innerHTML = `
       <h2>EVERY OUTCOME (${leaves.length} PATHS)</h2>
-      <p>Each row is one path through the tree. P(path) uses the multiplication rule. <b>c</b> is the time the randomizers add on that path; the two travel times add N(${model.mu}, ${dp(model.sigma)}) on top, so the finish time on a path is <b>T ~ N(c + ${model.mu}, ${dp(model.sigma)})</b>. Click a row to see the full working below.</p>
+      <p>Each row is one path through the tree. P(path) uses the multiplication rule. <b>c</b> is the time the randomizers add on that path; the two travel times add ${tex(`N(${model.mu},\\ ${dp(model.sigma)})`)} on top, so the finish time on a path is ${tex(`T \\sim N(c + ${model.mu},\\ ${dp(model.sigma)})`)}. Click a row to see the full working below.</p>
       <div class="controls"><button class="btn" id="paths-csv">DOWNLOAD TABLE (CSV)</button><span class="dim">Sum of all P(path) = ${model.totalP.toFixed(10)}</span></div>
       <div class="scroll-box">
         <table class="table" id="paths-table">
@@ -340,25 +353,29 @@ O + S ~ N(μ = ${o.mean} + ${s.mean} = ${o.mean + s.mean},  σ = √(${o.sd}² +
     else pieces.push(`bastion ${fmtM(b.baseTime)}`);
     pieces.push(`dragon ${fmtM(l.dragon)}`);
     const mu = l.c + model.mu, sg = model.sigma;
+    const zt = v => (v === -Infinity ? '-\\infty' : v === Infinity ? '\\infty' : dp(v, 2));
     const rows = model.intervals.map(({ k, lo, hi }) => {
-      const zl = lo === -Infinity ? '−∞' : dp((lo - mu) / sg, 2);
-      const zh = hi === Infinity ? '∞' : dp((hi - mu) / sg, 2);
-      return [k, lo === -Infinity ? `T < ${fmtS(hi)}` : hi === Infinity ? `T ≥ ${fmtS(lo)}` : `${fmtS(lo)} ≤ T < ${fmtS(hi)}`, `P(${zl} < Z < ${zh})`, dp(l.pk[k], 5), dp(k * l.pk[k], 4)];
+      const zl = zt(lo === -Infinity ? lo : (lo - mu) / sg), zh = zt(hi === Infinity ? hi : (hi - mu) / sg);
+      const range = lo === -Infinity ? `T < ${ttS(hi)}` : hi === Infinity ? `T \\ge ${ttS(lo)}` : `${ttS(lo)} \\le T < ${ttS(hi)}`;
+      return [k, tex(range), tex(`P(${zl} < Z < ${zh})`), dp(l.pk[k], 5), dp(k * l.pk[k], 4)];
     }).reverse();
+    const bastFactor = l.bastion.key === 'survive' || l.bastion.key === 'die'
+      ? `P(\\text{bastion}) \\cdot P(\\text{${l.bastion.key}} \\mid \\text{bastion, ${l.difficulty}})`
+      : `P(\\text{${l.bastion.label}})`;
+    const terms = pieces.map(pc2 => { const [name, val] = pc2.split(' ').length > 2 ? [pc2.split(' ').slice(0, -1).join(' '), pc2.split(' ').at(-1)] : pc2.split(' '); return `\\underbrace{${val.replace(':', '{:}')}}_{\\text{${name}}}`; });
     $('#worked').innerHTML = `
       <h3>Worked example · path ${selLeaf + 1}</h3>
-      <div class="work">Path: ${pathLabel(l)}
-
-P(path) = P(${l.difficulty}) × P(${l.fortress.label} | ${l.difficulty}) × ${l.bastion.key === 'survive' || l.bastion.key === 'die' ? `P(bastion) × P(${l.bastion.key === 'die' ? 'die' : 'survive'} | bastion, ${l.difficulty})` : `P(${l.bastion.label})`} × P(perch ${fmtM(l.dragon)} | ${l.difficulty})
-        = ${pathCalc(l)}
-        = ${l.p.toFixed(6)}
-
-Fixed time c = ${pieces.join(' + ')} = ${fmtS(l.c)}
-Finish time T = c + (O + S) ~ N(${dp(l.c, 3)} + ${model.mu}, ${dp(sg)}) = N(${dp(mu, 3)}, ${dp(sg)})
-
-P(k tickets | this path) = P(lower ≤ T < upper) = P((lower − ${dp(mu, 3)})/${dp(sg)} < Z < (upper − ${dp(mu, 3)})/${dp(sg)})</div>
-      <div class="scroll-x">${table(['Tickets k', 'Finish time', 'Standardized', 'P(k | path)', 'k · P'], rows)}</div>
-      <div class="work">E[tickets | path] = Σ k · P(k | path) = ${l.eTix.toFixed(4)}</div>`;
+      <p class="note">Path: <b>${pathLabel(l)}</b></p>
+      ${math(`\\begin{aligned}
+        P(\\text{path}) &= P(\\text{${l.difficulty}}) \\cdot P(\\text{${l.fortress.key === 'pass' ? '$\\ge$2 rods' : '$<$2 rods'}} \\mid \\text{${l.difficulty}}) \\cdot ${bastFactor} \\cdot P(\\text{perch } ${tt(l.dragon)} \\mid \\text{${l.difficulty}}) \\\\
+        &= ${pathCalc(l)} \\\\
+        &= ${l.p.toFixed(6)}
+      \\end{aligned}`)}
+      ${math(`c = ${terms.join(' + ')} = ${ttS(l.c)}`)}
+      ${math(`T = c + (O + S) \\sim N(${dp(l.c, 3)} + ${model.mu},\\ ${dp(sg)}) = N(${dp(mu, 3)},\\ ${dp(sg)})`)}
+      ${math(`P(k \\mid \\text{path}) = P(a \\le T < b) = P\\!\\left(\\frac{a - ${dp(mu, 3)}}{${dp(sg)}} < Z < \\frac{b - ${dp(mu, 3)}}{${dp(sg)}}\\right)`)}
+      <div class="scroll-x">${table(['Tickets k', 'Finish time', 'Standardized', tex('P(k \\mid \\text{path})'), tex('k \\cdot P')], rows)}</div>
+      ${math(`E[\\text{tickets} \\mid \\text{path}] = \\sum_{k=1}^{10} k \\cdot P(k \\mid \\text{path}) = ${l.eTix.toFixed(4)}`)}`;
   }
 
   // ------------------------------------------------------------ probability model
@@ -420,9 +437,10 @@ P(k tickets | this path) = P(lower ≤ T < upper) = P((lower − ${dp(mu, 3)})/$
 
     $('#model').innerHTML = `
       <h2>PROBABILITY MODEL · TICKETS WON IN ONE GAME</h2>
-      <p>Law of total probability: P(T = k) = Σ over all ${model.leaves.length} paths of P(path) × P(k | path).</p>
+      <p>Law of total probability: add up the chance of k tickets over every path, weighted by the chance of that path.</p>
+      ${math(`P(T = k) = \\sum_{\\text{all ${model.leaves.length} paths}} P(\\text{path}) \\cdot P(k \\mid \\text{path})`)}
       <div class="mini-grid">
-        <div>${table(['Tickets k', 'P(T = k)', 'P(T ≤ k)', 'k · P', '(k − E)² · P'], rows)}</div>
+        <div>${table(['Tickets k', tex('P(T = k)'), tex('P(T \\le k)'), tex('k \\cdot P'), tex('(k - \\mu)^2 \\cdot P')], rows)}</div>
         <div>
           <div class="stat-tiles">
             <div><span>E[tickets]</span><b>${dp(E, 3)}</b></div>
@@ -430,15 +448,21 @@ P(k tickets | this path) = P(lower ≤ T < upper) = P((lower − ${dp(mu, 3)})/$
             <div><span>E[finish time]</span><b>${fmtS(model.timeMean)}</b></div>
             <div><span>SD of time</span><b>${dp(model.timeSD, 3)} min</b></div>
           </div>
-          <div class="work">E[T]  = Σ k · P(T = k) = ${dp(E)}
-Var(T) = Σ (k − E)² · P(T = k) = ${dp(sumV)}
-SD(T) = √Var = ${dp(model.SD)}</div>
           <p class="note">Interpretation: over many games, the average number of tickets per game will be about ${dp(E, 2)}. The number of tickets in a single game typically differs from that average by about ${dp(model.SD, 2)} tickets.</p>
         </div>
       </div>
+      <h3>Expected value and standard deviation</h3>
+      ${math(`\\begin{aligned}
+            \\mu_T = E[T] &= \\sum_{k=1}^{10} k \\cdot P(T = k) \\\\
+            &= ${Array.from({ length: 5 }, (_, i) => `${i + 1}(${dp(pk[i + 1])})`).join(' + ')} \\\\
+            &\\quad + ${Array.from({ length: 5 }, (_, i) => `${i + 6}(${dp(pk[i + 6])})`).join(' + ')} \\\\
+            &= ${dp(E)} \\\\[4pt]
+            \\sigma_T^2 = \\operatorname{Var}(T) &= \\sum_{k=1}^{10} (k - \\mu_T)^2 \\cdot P(T = k) = ${dp(sumV)} \\\\
+            \\sigma_T &= \\sqrt{${dp(sumV)}} = ${dp(model.SD)}
+          \\end{aligned}`)}
       <canvas id="model-chart" class="chart-canvas"></canvas>
       <div class="controls"><button class="btn" id="model-png">DOWNLOAD CHART (PNG)</button><button class="btn" id="model-csv">DOWNLOAD TABLE (CSV)</button></div>
-      <h3>How Round 1 changes Round 2 · P(T = k | difficulty)</h3>
+      <h3>How Round 1 changes Round 2 · ${tex('P(T = k \\mid \\text{difficulty})')}</h3>
       <div class="scroll-x">${table(['Tickets k', ...D.map((d, i) => `<span class="${DKEY[i]}">${d}</span>`)], condRows)}</div>
       <p class="note">Hard has the best chance at 10 tickets but also the biggest chance of 1–2; Peaceful has the smallest SD, so it is the most predictable.</p>`;
     const cv = $('#model-chart');
@@ -463,17 +487,21 @@ SD(T) = √Var = ${dp(model.SD)}</div>
       </div>
       <div class="mini-grid">
         <div>
-          <div class="work">P(good) = P(T ≥ ${good}) = ${terms.join(' + ')}
-        = ${dp(p)}</div>
-          ${table(['Difficulty', 'P(good | difficulty)'], model.byDiff.map(bd => [`<span class="${DKEY[bd.d]}">${D[bd.d]}</span>`, dp(bd.pk.slice(good).reduce((a, v) => a + v, 0))]))}
+          ${math(`\\begin{aligned}
+            P(\\text{good}) = P(T \\ge ${good}) &= ${Array.from({ length: K - good + 1 }, (_, i) => `P(${good + i})`).join(' + ')} \\\\
+            &= ${terms.join(' + ')} \\\\
+            &= ${dp(p)}
+          \\end{aligned}`)}
+          ${table(['Difficulty', tex('P(\\text{good} \\mid \\text{difficulty})')], model.byDiff.map(bd => [`<span class="${DKEY[bd.d]}">${D[bd.d]}</span>`, dp(bd.pk.slice(good).reduce((a, v) => a + v, 0))]))}
         </div>
         <div>
           <h3>For 1000 plays</h3>
-          <div class="work">X = number of good prizes in 1000 plays
-X ~ Binomial(n = 1000, p = ${dp(p)})   (plays are independent, p is the same each time)
-
-E[X]  = n·p = 1000 × ${dp(p)} = ${dp(ex, 1)}
-SD(X) = √(n·p·(1 − p)) = √(1000 × ${dp(p)} × ${dp(1 - p)}) = ${dp(sd, 2)}</div>
+          <p class="note">Let X be the number of good prizes in 1000 plays. The plays are independent and p is the same every time, so X is binomial:</p>
+          ${math(`\\begin{aligned}
+            X &\\sim \\text{Binomial}(n = 1000,\\ p = ${dp(p)}) \\\\
+            \\mu_X &= np = 1000(${dp(p)}) = ${dp(ex, 1)} \\\\
+            \\sigma_X &= \\sqrt{np(1 - p)} = \\sqrt{1000(${dp(p)})(${dp(1 - p)})} = ${dp(sd, 2)}
+          \\end{aligned}`)}
           <p class="note">Interpretation: if 1000 people play, we expect about <b>${Math.round(ex)}</b> of them to win a good prize. The actual number will typically vary from ${Math.round(ex)} by about <b>${dp(sd, 1)}</b> players. Most of the time (about 95%) it should land between ${Math.round(ex - 2 * sd)} and ${Math.round(ex + 2 * sd)}.</p>
         </div>
       </div>`;
@@ -519,12 +547,10 @@ SD(X) = √(n·p·(1 − p)) = √(1000 × ${dp(p)} × ${dp(1 - p)}) = ${dp(sd, 
             [`Good prizes (≥ ${good})`, `${goodCount} (${pc(goodCount / n)})`, pc(Theory.pGood(model, good))],
           ])}</div>
           <div>
-            <div class="work">Is the difference from theory big?
-Sample means vary from game to game. For n = ${n} plays,
-the SD of the sample mean is σ/√n = ${dp(model.SD, 3)}/√${n} = ${dp(se, 3)}.
-Your mean is ${dp(m, 3)} − ${dp(model.E, 3)} = ${dp(m - model.E, 3)} from theory,
-which is z = ${dp(z, 2)} standard errors.
-${Math.abs(z) < 2 ? 'That is within about 2 SEs: the data is consistent with the theory.' : 'That is more than 2 SEs away: worth explaining (small sample, strategy mix, a bug?).'}</div>
+            <h3 style="margin-top:0">Is the difference from theory big?</h3>
+            <p class="note">Sample means vary from sample to sample. For n = ${n} plays, the standard deviation of the sample mean is:</p>
+            ${math(`\\sigma_{\\bar{x}} = \\frac{\\sigma}{\\sqrt{n}} = \\frac{${dp(model.SD, 3)}}{\\sqrt{${n}}} = ${dp(se, 3)} \\qquad z = \\frac{\\bar{x} - \\mu}{\\sigma_{\\bar{x}}} = \\frac{${dp(m, 3)} - ${dp(model.E, 3)}}{${dp(se, 3)}} = ${dp(z, 2)}`)}
+            <p class="note">${Math.abs(z) < 2 ? 'The sample mean is within about 2 standard errors of the theoretical mean, so the data is consistent with the theory.' : 'The sample mean is more than 2 standard errors from the theoretical mean: worth explaining (small sample, a mix of raid and barter, a mistake in the data?).'}</p>
             <p class="note">Your data: ${raids} raid${raids === 1 ? '' : 's'}, ${barters} barter${barters === 1 ? '' : 's'}, ${n - raids - barters} with no bastion. The theory column assumes always ${strategy}.</p>
           </div>
         </div>

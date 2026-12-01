@@ -89,7 +89,7 @@ and a few more 1s (11%) than the 10% each that a perfect normal would give.
 
 ## Report helper (stats.html)
 
-The stats page doubles as a helper for the AP Statistics write-up. Everything is
+The stats page doubles as a helper for the AP Statistics write-up. Formulas are typeset with KaTeX (LaTeX). Everything is
 computed exactly from the model (`js/theory.js`) and checked against a Monte
 Carlo simulation:
 
