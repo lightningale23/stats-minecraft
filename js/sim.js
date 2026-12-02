@@ -14,7 +14,9 @@
 
   const CONFIG = {
     // ---- Stage 0: Overworld (spawn -> nether portal). Execution noise only. ----
-    overworld: { mean: 3.0, sd: 0.5, min: 1.5 },
+    // A normal distribution limited to 27 discrete values: z is rounded to the
+    // nearest 0.25 SD and kept within ±3.25 SD (the tails fold into the end values).
+    overworld: { mean: 3.0, sd: 0.5, zStep: 0.25, values: 27 },
 
     // ---- Stage 1: Fortress. Kill N blazes, each drops a rod with p = 0.5. ----
     // Need at least `rodsNeeded` rods. Rods ~ Binomial(blazes, rodChance).
@@ -36,7 +38,8 @@
     },
 
     // ---- Stage 3: Stronghold travel (blind travel + triangulation). ----
-    stronghold: { mean: 1.5, sd: 0.4, min: 0.5 },
+    // Same 27-value discrete normal as the overworld.
+    stronghold: { mean: 1.5, sd: 0.4, zStep: 0.25, values: 27 },
 
     // ---- Stage 4: Dragon. Uniform over {min, min+0.5, ..., max}. ----
     dragon: {
@@ -65,8 +68,28 @@
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
 
-  function clampedNormal(rng, { mean, sd, min }) {
-    return Math.max(min, mean + sd * normal(rng));
+  // Normal distribution limited to `values` discrete times. Value i has
+  // z_i = (i - half) * zStep and covers z in [z_i - zStep/2, z_i + zStep/2);
+  // the two end values also take the tails, so the probabilities sum to 1.
+  const tidy = x => Math.round(x * 1e9) / 1e9;
+  function discreteNormal({ mean, sd, zStep, values }) {
+    const half = (values - 1) / 2;
+    const out = [];
+    for (let i = 0; i < values; i++) {
+      const z = (i - half) * zStep;
+      const a = i === 0 ? 0 : phi(z - zStep / 2);
+      const b = i === values - 1 ? 1 : phi(z + zStep / 2);
+      out.push({ i, z, time: tidy(mean + sd * z), p: b - a });
+    }
+    return out;
+  }
+
+  // Sample: draw a continuous z and round it to the nearest allowed value.
+  function sampleDiscreteNormal(rng, cfg) {
+    const half = (cfg.values - 1) / 2;
+    const i = Math.min(half, Math.max(-half, Math.round(normal(rng) / cfg.zStep))) + half;
+    const z = (i - half) * cfg.zStep;
+    return { index: i, z, time: tidy(cfg.mean + cfg.sd * z) };
   }
 
   // Standard normal CDF (Abramowitz & Stegun 7.1.26, |error| < 1.5e-7).
@@ -103,7 +126,7 @@
   // Stages. Each returns { time, ...details } so the UI can show what happened.
   // ------------------------------------------------------------------------
   function stageOverworld(rng, cfg = CONFIG) {
-    return { time: clampedNormal(rng, cfg.overworld) };
+    return sampleDiscreteNormal(rng, cfg.overworld);
   }
 
   function stageFortress(d, rng, cfg = CONFIG) {
@@ -130,19 +153,8 @@
     return { found, died, penalty: died ? b.deathPenalty[d] : 0, time: b.baseTime + (died ? b.deathPenalty[d] : 0) };
   }
 
-  // Bartering with piglins instead of raiding: a guaranteed cost equal to the
-  // raid's expected death penalty. Same mean, zero variance.
-  function barterCost(d, cfg = CONFIG) {
-    return cfg.bastion.deathChance[d] * cfg.bastion.deathPenalty[d];
-  }
-  function applyBarter(res, d, cfg = CONFIG) {
-    if (!res.found) return res;
-    const c = barterCost(d, cfg);
-    return { ...res, died: false, bartered: true, penalty: c, time: cfg.bastion.baseTime + c };
-  }
-
   function stageStronghold(rng, cfg = CONFIG) {
-    return { time: clampedNormal(rng, cfg.stronghold) };
+    return sampleDiscreteNormal(rng, cfg.stronghold);
   }
 
   function stageDragon(d, rng, cfg = CONFIG) {
@@ -239,8 +251,8 @@
   }
 
   const Sim = {
-    DIFFICULTIES, CONFIG, normal, phi, randomSeed, difficultyFromSeed,
-    stageOverworld, stageFortress, stageBastion, barterCost, applyBarter, stageStronghold, stageDragon,
+    DIFFICULTIES, CONFIG, normal, phi, randomSeed, difficultyFromSeed, discreteNormal,
+    stageOverworld, stageFortress, stageBastion, stageStronghold, stageDragon,
     invPhi, ticketsFor, ticketChart, binomAtLeast, binomPmf, expectedSplits,
     runForDifficulty, simulateRun, formatTime,
   };

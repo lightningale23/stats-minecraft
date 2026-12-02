@@ -345,7 +345,7 @@
             <ol class="route">
               <li>${img('grass')}<b>SEED</b><span>Roll your difficulty</span></li>
               <li>${img('rod')}<b>FORTRESS</b><span>Get 2 blaze rods</span></li>
-              <li>${img('ingot')}<b>BASTION</b><span>Raid or barter for pearls</span></li>
+              <li>${img('ingot')}<b>BASTION</b><span>Raid it for pearls</span></li>
               <li>${img('eye')}<b>STRONGHOLD</b><span>Find the portal</span></li>
               <li>${img('egg')}<b>THE END</b><span>Beat the dragon</span></li>
             </ol>
@@ -566,7 +566,9 @@
     const ow = Sim.stageOverworld(Math.random);
     run.stages.overworld = ow;
     const o = C.overworld;
-    const z = (ow.time - o.mean) / o.sd;
+    const owVals = Sim.discreteNormal(o);
+    const z = ow.z;
+    const owSlower = owVals.filter(v => v.time > ow.time + 1e-9).reduce((a, v) => a + v.p, 0);
     const frame = [];
     for (let y = 0; y < 5; y++) for (let x = 0; x < 4; x++) {
       const inner = x > 0 && x < 3 && y > 0 && y < 4;
@@ -576,12 +578,13 @@
       <div class="card grid-2">
         <div>
           <div class="card-head"><span>OVERWORLD TIME</span><b class="mono">${fmtS(ow.time)}</b></div>
-          ${Charts.normal({ mean: o.mean, sd: o.sd, lo: o.mean - 3.2 * o.sd, hi: o.mean + 3.2 * o.sd, value: ow.time, cols: 48, w: 520, h: 170, ticks: 0.5, tickFmt: t => fmtM(t), label: fmtS(ow.time) })}
+          ${Charts.normal({ mean: o.mean, sd: o.sd, lo: o.mean - 3.4 * o.sd, hi: o.mean + 3.4 * o.sd, value: ow.time, points: owVals, w: 520, h: 170, ticks: 0.5, tickFmt: t => fmtM(t), label: fmtS(ow.time) })}
         </div>
         <div class="formula">
           X ~ N(${fmtM(o.mean)}, ${Math.round(o.sd * 60)}s)<br>
-          z = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b><br>
-          <span class="k">faster than ${pct(1 - Sim.phi(z), 0)}</span>
+          <span class="k">${o.values} values, ${Math.round(o.sd * o.zStep * 60 * 10) / 10}s apart</span><br>
+          z = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b> &nbsp;P = <b>${pct(owVals[ow.index].p, 1)}</b><br>
+          <span class="k">faster than ${pct(owSlower, 0)}</span>
         </div>
       </div>
       <button type="button" class="portal" id="portal" aria-label="Light the nether portal">
@@ -760,8 +763,7 @@
   async function stageBastion() {
     const d = run.difficulty, b = C.bastion;
     const pf = b.findChance, pd = b.deathChance[d], D_ = b.deathPenalty[d];
-    const barter = Sim.barterCost(d);
-    let res = Sim.stageBastion(d, Math.random);
+    const res = Sim.stageBastion(d, Math.random);
     const nodes = {
       root: { x: 4, y: 99, label: 'SEARCH', sub: `base +${fmtM(b.baseTime)}` },
       found: { x: 256, y: 40, label: 'BASTION', sub: `p = ${pf.toFixed(2)}`, icon: 'ingot' },
@@ -778,7 +780,6 @@
       { id: 'e-ender', from: 'none', to: 'ender', p: '1' },
     ];
     const eTime = Sim.expectedSplits(d).bastion;
-    const sdRaid = D_ * Math.sqrt(pd * (1 - pd));
 
     scene({
       theme: 'bastion',
@@ -790,7 +791,6 @@
           <div class="card-head"><span>PROBABILITY TREE</span><b class="mono">E[time] = ${fmtS(eTime)}</b></div>
           <div class="scroll-x">${Charts.tree({ nodes, edges, w: 680, h: 230 })}</div>
         </div>
-        <div id="bastion-choice"></div>
         <div id="bastion-result"></div>`,
     });
     renderSide();
@@ -825,59 +825,8 @@
     off('e-none', 'none', 'e-ender', 'ender');
     Sound.ping();
 
-    // The decision: same expected value, different variance.
-    const distRow = (p, label, cls) => `<div class="dist-row ${cls}"><span class="dist-bar" style="--v:${p}"></span><span class="dist-p">${pct(p, 0)}</span><span class="dist-l">${label}</span></div>`;
-    $('#bastion-choice').innerHTML = `
-      <div class="choices">
-        <button type="button" class="choice" data-c="raid">
-          <span class="choice-key">1</span>
-          <span class="choice-head">${img('skull')}<b>RAID IT</b></span>
-          <span class="choice-sub">Fast, but you might die.</span>
-          ${distRow(1 - pd, '+0:00', 'good')}
-          ${distRow(pd, `+${fmtM(D_)} respawn`, 'bad')}
-          <span class="choice-stats mono">E = +${fmtS(pd * D_)} &nbsp; SD = ${fmtS(sdRaid)}</span>
-        </button>
-        <button type="button" class="choice" data-c="barter">
-          <span class="choice-key">2</span>
-          <span class="choice-head">${img('ingot')}<b>BARTER</b></span>
-          <span class="choice-sub">Slower, but guaranteed.</span>
-          ${distRow(1, `+${fmtS(barter)} guaranteed`, 'gold')}
-          <span class="choice-stats mono">E = +${fmtS(barter)} &nbsp; SD = 0:00.0</span>
-        </button>
-      </div>`;
-    objective('Raid or barter? Same average time, different risk.', 'ingot', '1 / 2');
-    reveal($('#bastion-choice'));
-
-    const choice = await new Promise(resolve => {
-      const btns = [...document.querySelectorAll('.choice')];
-      const pick = c => {
-        document.removeEventListener('keydown', onKey);
-        btns.forEach(x => { x.disabled = true; x.classList.toggle('picked', x.dataset.c === c); x.classList.toggle('passed', x.dataset.c !== c); });
-        Sound.click();
-        resolve(c);
-      };
-      const onKey = e => {
-        if (e.key === '1' || e.code === 'ArrowLeft') pick('raid');
-        if (e.key === '2' || e.code === 'ArrowRight') pick('barter');
-      };
-      btns.forEach(x => x.addEventListener('click', () => pick(x.dataset.c)));
-      document.addEventListener('keydown', onKey);
-      setKey(null);
-    });
-    objective(null);
-
-    if (choice === 'barter') {
-      res = Sim.applyBarter(res, d);
-      run.stages.bastion = res;
-      node('found').querySelector('.node-sub').textContent = 'bartered';
-      off('e-live', 'live', 'e-die', 'die');
-      Sound.coin();
-      out.innerHTML = `<div class="banner c-gold">${img('ingot')} BARTERED FOR PEARLS <span class="num">+${fmtS(res.time)}</span></div>`;
-      await split('bastion', res.time);
-      finishSplit('bastion');
-      await action('FOLLOW THE EYES');
-      return;
-    }
+    objective(`Raid it: ${pct(pd, 0)} chance of dying on ${D[d]}.`, 'skull');
+    await action('RAID THE BASTION');
 
     run.stages.bastion = res;
     node('live').classList.add('thinking');
@@ -910,7 +859,9 @@
     const s = C.stronghold;
     const res = Sim.stageStronghold(Math.random);
     run.stages.stronghold = res;
-    const z = (res.time - s.mean) / s.sd;
+    const z = res.z;
+    const shVals = Sim.discreteNormal(s);
+    const shSlower = shVals.filter(v => v.time > res.time + 1e-9).reduce((a, v) => a + v.p, 0);
 
     // Map geometry: farther strongholds mean longer travel.
     const W = 360, H = 220;
@@ -938,8 +889,8 @@
           </div>
           <div class="card" id="sh-stats">
             <div class="card-head"><span>TRAVEL TIME</span><b class="mono" id="sh-time">?</b></div>
-            ${Charts.normal({ mean: s.mean, sd: s.sd, lo: s.mean - 3.2 * s.sd, hi: s.mean + 3.2 * s.sd, value: res.time, cols: 40, w: 420, h: 170, ticks: 0.5, tickFmt: t => fmtM(t), label: fmtS(res.time) })}
-            <div class="formula" id="sh-formula">T ~ N(${fmtM(s.mean)}, ${Math.round(s.sd * 60)}s)</div>
+            ${Charts.normal({ mean: s.mean, sd: s.sd, lo: s.mean - 3.4 * s.sd, hi: s.mean + 3.4 * s.sd, value: res.time, points: shVals, w: 420, h: 170, ticks: 0.5, tickFmt: t => fmtM(t), label: fmtS(res.time) })}
+            <div class="formula" id="sh-formula">T ~ N(${fmtM(s.mean)}, ${Math.round(s.sd * 60)}s) <span class="k">· ${s.values} values, ${Math.round(s.sd * s.zStep * 60 * 10) / 10}s apart</span></div>
           </div>
         </div>`,
     });
@@ -1005,7 +956,7 @@
 
     $('#sh-time').textContent = fmtS(res.time);
     document.querySelector('#sh-stats .chart').classList.add('revealed');
-    $('#sh-formula').innerHTML = `T ~ N(${fmtM(s.mean)}, ${Math.round(s.sd * 60)}s) &nbsp; z = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b> <span class="k">· faster than ${pct(1 - Sim.phi(z), 0)}</span>`;
+    $('#sh-formula').innerHTML = `T ~ N(${fmtM(s.mean)}, ${Math.round(s.sd * 60)}s) &nbsp; z = <b>${z >= 0 ? '+' : ''}${z.toFixed(2)}</b> &nbsp;P = <b>${pct(shVals[res.index].p, 1)}</b> <span class="k">· faster than ${pct(shSlower, 0)}</span>`;
     await split('stronghold', res.time);
     finishSplit('stronghold');
     await action('JUMP INTO THE PORTAL');
