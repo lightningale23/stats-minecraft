@@ -33,7 +33,9 @@ for your difficulty, forecasts your final time, and shows the payout table.
 - `js/sprites.js`: original pixel art and block textures, drawn in code
 - `js/sound.js`: chiptune sound effects (Web Audio, no files)
 - `js/storage.js`: local leaderboard and run history
-- `stats.html`, `js/stats.js`: Monte Carlo simulation, distributions, ticket odds, real-play data, CSV export
+- `stats.html`, `js/report.js`, `js/stats.js`: Monte Carlo simulation, distributions, ticket odds, real-play data, CSV export
+- `tree.html`, `js/treepage.js`: the complete tree diagram on its own full-window page (`tree.html#path=123` opens it at path 123)
+- `js/tree.js`: draws the tree (shared by both pages)
 - `tools/balance.js`: Node script that simulates 200k runs and prints the balance tables
 
 ## The model (all times in minutes)

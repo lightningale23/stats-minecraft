@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Any% Odds · Tree Diagram</title>
+  <meta name="description" content="The complete probability tree of Any% Odds: all 87,480 paths with their probabilities, finish times and tickets.">
+  <meta name="theme-color" content="#0b0b0e">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Tiny5&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="report tree-only">
+  <header class="hud">
+    <a class="hud-logo" href="./" aria-label="Any% Odds home"><canvas data-logo="line" data-block="4" aria-hidden="true"></canvas></a>
+    <div></div>
+    <div class="hud-right">
+      <a class="btn ghost" href="stats.html" style="min-height:40px;padding:10px 14px 9px;font-size:12px;text-decoration:none">&larr; STATS &amp; REPORT</a>
+    </div>
+  </header>
+
+  <main class="stats-page tree-page">
+    <section class="card tree-bar">
+      <div class="tree-bar-head">
+        <h1>Tree Diagram</h1>
+        <p id="tree-sum"></p>
+      </div>
+      <div class="controls">
+        <div class="tabs" id="tree-tabs"></div>
+        <label>Path # <input id="tree-jump" class="num-input" type="number" min="1"></label>
+        <label>Good prize <select id="tree-good"></select></label>
+        <button class="btn" id="tree-svg">DOWNLOAD SVG</button>
+        <button class="btn" id="tree-png">DOWNLOAD PNG (ON SCREEN)</button>
+      </div>
+      <p class="tree-sel" id="tree-sel"></p>
+    </section>
+    <div id="tree-wrap"></div>
+  </main>
+
+  <script src="js/sim.js"></script>
+  <script src="js/sprites.js"></script>
+  <script>Sprites.installCSS(); Sprites.mountLogos();</script>
+  <script src="js/theory.js"></script>
+  <script src="js/tree.js"></script>
+  <script src="js/treepage.js"></script>
+</body>
+</html>

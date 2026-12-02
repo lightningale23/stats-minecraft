@@ -1085,3 +1085,13 @@ body.report {
 .report h3 small .katex { font-size: 1em; }
 .report .tex-fallback { font-family: var(--f-mono); font-size: 13px; color: #d8d8e0; }
 .report .table th .katex { font-size: 1.3em; }
+
+/* Full-page tree (tree.html) */
+.tree-page { max-width: none; gap: 12px; padding-bottom: 0; }
+.tree-bar-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin-bottom: 10px; }
+.tree-bar-head h1 { margin: 0; font-size: 26px; }
+.tree-bar-head p { margin: 0; flex: 1 1 520px; font-size: 15px; }
+.report .tree-bar p.tree-sel { margin: 12px 0 0; font-size: 15px; color: #e4e4ea; }
+.tree-sel a { color: var(--gold); margin-left: 8px; }
+.tree-page .tree-wrap { margin-top: 0; }
+.tree-page .tabs { flex-wrap: wrap; }
