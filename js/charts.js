@@ -14,11 +14,12 @@
   }
 
   // --------------------------------------------------------------- normal curve
-  // opts: mean, sd, lo, hi, value, cols, w, h, ticks, tickFmt, colorFor(t), bands, label
+  // opts: mean, sd, lo, hi, value, cols, w, h, ticks, tickFmt, colorFor(t), bands, label,
+  //       points ([{ time, p }]: draw one bar per discrete value instead of the curve)
   function normal(opts) {
     const {
       mean, sd, lo, hi, value = null, cols = 60, w = 640, h = 220, ticks = 1,
-      tickFmt = t => `${t}`, colorFor = null, bands = null, label = '',
+      tickFmt = t => `${t}`, colorFor = null, bands = null, label = '', points = null,
     } = opts;
     const pad = { l: 8, r: 8, t: bands ? 40 : 14, b: 30 };
     const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
@@ -42,8 +43,19 @@
       });
     }
 
+    if (points) {
+      const maxP = Math.max(...points.map(pt => pt.p));
+      const step = points.length > 1 ? points[1].time - points[0].time : 1;
+      const bw = step / (hi - lo) * pw;
+      points.forEach(pt => {
+        const bh = Math.max(pt.p > 0 ? 2 : 0, snap(pt.p / maxP * (ph - 8)));
+        if (bh <= 0) return;
+        const side = value === null ? '' : (Math.abs(pt.time - value) < 1e-9 ? 'is-hit' : pt.time < value ? 'is-faster' : 'is-slower');
+        out += `<rect class="bar ${side}" x="${f1(x(pt.time) - bw / 2 + 1)}" y="${base - bh}" width="${f1(Math.max(1, bw - 2))}" height="${bh}"/>`;
+      });
+    }
     const peak = 1;
-    for (let i = 0; i < cols; i++) {
+    for (let i = 0; i < (points ? 0 : cols); i++) {
       const t = lo + (i + 0.5) * (hi - lo) / cols;
       const dens = Math.exp(-0.5 * ((t - mean) / sd) ** 2) / peak;
       const bh = snap(dens * (ph - 8));

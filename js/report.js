@@ -31,11 +31,14 @@
   const tt = m => `${fmtM(m).replace(':', '{:}')}`;            // 12:34 for TeX
   const ttS = m => `${fmtS(m).replace(':', '{:}')}`;
 
-  let strategy = 'raid';
   let model = null;
   let good = 8;
   let treeView = 'all';
   let selLeaf = 0;
+  let pathFilter = { d: 'all', k: 'all' };
+  let pathPage = 0;
+  let pathIdx = null;            // leaf indices that pass the filter
+  const PER_PAGE = 100;
   try { good = Number(localStorage.getItem('anyodds.good')) || 8; } catch (e) { /* ignore */ }
 
   // ------------------------------------------------------------ helpers
@@ -67,6 +70,15 @@
   }
   const FONT = '"JetBrains Mono", ui-monospace, monospace';
 
+  // Small probabilities: 4 significant figures, scientific notation below 0.0001
+  const sig = p => Number(p.toPrecision(4)).toString();
+  const sciParts = p => { const [m, e] = p.toExponential(3).split('e'); return [m, Number(e)]; };
+  const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+  const pTxt = p => { if (p >= 1e-4) return p.toFixed(6); const [m, e] = sciParts(p); return `${m}×10${String(e).replace(/./g, c => SUP[c])}`; };
+  const pHTML = p => { if (p >= 1e-4) return p.toFixed(6); const [m, e] = sciParts(p); return `${m}×10<sup>${String(e).replace('-', '−')}</sup>`; };
+  const pTeX = p => { if (p >= 1e-4) return p.toFixed(6); const [m, e] = sciParts(p); return `${m} \\times 10^{${e}}`; };
+  const travelLabel = v => fmtS(v.time);
+
   // ------------------------------------------------------------ stats helpers
   const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
   const sampleSD = a => { if (a.length < 2) return NaN; const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)); };
@@ -79,6 +91,7 @@
 
   // ============================================================ PART A
   function renderRounds() {
+    const nv = C.overworld.values;
     $('#rounds').innerHTML = `
       <h2>HOW THE GAME IS PLAYED</h2>
       <div class="mini-grid">
@@ -89,18 +102,18 @@
         </div>
         <div class="mini-card">
           <h3>Round 2 · The speedrun</h3>
-          <p>Four randomizers in a row: blaze rods (binomial), the bastion (found or not, then survive or die), two travel times (normal) and the dragon's perch time (uniform). Each one adds time.</p>
+          <p>Five randomizers in a row: the overworld travel time (normal, limited to ${nv} values), blaze rods (binomial), the bastion (found or not, then survive or die), the stronghold travel time (normal, ${nv} values) and the dragon's perch time (uniform). Each one adds time.</p>
           <p><b>The finish time decides the tickets</b> (1 to 10). Faster runs win more.</p>
         </div>
       </div>
       <h3>Probability concepts used</h3>
       <div class="chips">
         <span>Discrete uniform</span><span>Binomial</span><span>Conditional probability</span><span>Multiplication rule</span>
-        <span>Law of total probability</span><span>Normal distribution</span><span>Sum of independent normals</span>
+        <span>Law of total probability</span><span>Normal distribution</span><span>Normal limited to ${nv} values</span>
         <span>z-scores</span><span>Expected value &amp; SD</span><span>Binomial for 1000 plays</span>
       </div>
       <h3>Is any of it skill?</h3>
-      <p>No. Clicking blazes, the map and the wheel is just for fun: every outcome is decided by the randomizers below, whatever the player does. The only decision is <b>raid or barter</b> at the bastion. Bartering costs exactly the raid's expected death penalty, so the average time is the same either way; only the spread changes. Use the switch at the top to see the numbers for either strategy.</p>
+      <p>No. Clicking blazes, the map and the wheel is just for fun: every outcome is decided by the randomizers below, whatever the player does. There are no decisions to make, so every game follows exactly the same probability model.</p>
       <p class="cite">AI use: this game and its analysis tools were built with help from Claude (Anthropic).</p>`;
   }
 
@@ -123,17 +136,12 @@
     const rods = table(['Rods R', ...D.map((d, i) => `<span class="${DKEY[i]}">${d} (n=${f.blazes[i]})</span>`)], rodRows);
 
     const cell = (prob, time) => `${tex(String(prob))}<br><span class="dim">${time}</span>`;
-    const bastRows = strategy === 'barter'
-      ? [
-        ['Bastion found → barter', ...D.map((_, d) => cell(b.findChance, `+${fmtS(b.baseTime + b.deathChance[d] * b.deathPenalty[d])}`))],
-        ['No bastion → endermen', ...D.map(() => cell(dp(1 - b.findChance, 2), `+${fmtM(b.baseTime + b.noBastionPenalty)}`))],
-      ]
-      : [
-        [tex('P(\\text{die} \\mid \\text{found})'), ...b.deathChance.map(p => tex(dp(p, 2)))],
-        ['Found, survive', ...D.map((_, d) => cell(`${b.findChance} \\times ${dp(1 - b.deathChance[d], 2)} = ${dp(b.findChance * (1 - b.deathChance[d]), 2)}`, `+${fmtM(b.baseTime)}`))],
-        ['Found, die', ...D.map((_, d) => cell(`${b.findChance} \\times ${dp(b.deathChance[d], 2)} = ${dp(b.findChance * b.deathChance[d], 2)}`, `+${fmtM(b.baseTime + b.deathPenalty[d])}`))],
-        ['No bastion → endermen', ...D.map(() => cell(dp(1 - b.findChance, 2), `+${fmtM(b.baseTime + b.noBastionPenalty)}`))],
-      ];
+    const bastRows = [
+      [tex('P(\\text{die} \\mid \\text{found})'), ...b.deathChance.map(p => tex(dp(p, 2)))],
+      ['Found, survive', ...D.map((_, d) => cell(`${b.findChance} \\times ${dp(1 - b.deathChance[d], 2)} = ${dp(b.findChance * (1 - b.deathChance[d]), 2)}`, `+${fmtM(b.baseTime)}`))],
+      ['Found, die', ...D.map((_, d) => cell(`${b.findChance} \\times ${dp(b.deathChance[d], 2)} = ${dp(b.findChance * b.deathChance[d], 2)}`, `+${fmtM(b.baseTime + b.deathPenalty[d])}`))],
+      ['No bastion → endermen', ...D.map(() => cell(dp(1 - b.findChance, 2), `+${fmtM(b.baseTime + b.noBastionPenalty)}`))],
+    ];
     const bast = table(['Outcome', ...D.map((d, i) => `<span class="${DKEY[i]}">${d}</span>`)], bastRows);
 
     const dragon = table(['Difficulty', 'Perch times (minutes)', 'Each'],
@@ -143,15 +151,26 @@
         return [`<span class="${DKEY[i]}">${d}</span>`, v.join(', '), tex(`\\dfrac{1}{${v.length}} = ${dp(1 / v.length, 2)}`)];
       }));
 
+    // Travel times: normal distributions limited to 27 values
     const o = C.overworld, s = C.stronghold;
-    const sig = Math.sqrt(o.sd ** 2 + s.sd ** 2);
+    const hz = o.zStep / 2, zMax = (o.values - 1) / 2 * o.zStep;
+    const mO = Theory.moments(model.overworld), mS = Theory.moments(model.stronghold);
+    const travelRows = model.overworld.map((v, i) => {
+      const z = v.z;
+      const calc = i === 0 ? `P(Z < ${dp(z + hz, 3)})`
+        : i === model.overworld.length - 1 ? `P(Z \\ge ${dp(z - hz, 3)})`
+          : `P(${dp(z - hz, 3)} \\le Z < ${dp(z + hz, 3)})`;
+      return [i + 1, tex(`${z >= 0 ? '+' : ''}${dp(z, 2)}`), fmtS(v.time), fmtS(model.stronghold[i].time), tex(calc), `<b>${sig(v.p)}</b>`];
+    });
+    travelRows.push(['', '', `<b>μ = ${dp(mO.mean, 3)}<br>σ = ${dp(mO.sd, 3)}</b>`, `<b>μ = ${dp(mS.mean, 3)}<br>σ = ${dp(mS.sd, 3)}</b>`, 'Sum of P', `<b>${dp(model.overworld.reduce((a, v) => a + v.p, 0), 6)}</b>`]);
     const travel = `
-      <p class="note">Overworld time O and stronghold time S (in minutes) are independent normals, so their means add and their variances add:</p>
+      <p class="note">Overworld time O and stronghold time S (in minutes) come from normal distributions, but each is limited to <b>${o.values} values</b>: the game draws a z-score, rounds it to the nearest ${o.zStep} SD and keeps it between ${tex(`-${zMax}`)} and ${tex(`+${zMax}`)}. A value's probability is the area under the normal curve within ${hz} SD of it; the two end values also take the tails, so the probabilities add up to exactly 1.</p>
       ${math(`\\begin{aligned}
-        O &\\sim N(\\mu = ${o.mean},\\ \\sigma = ${o.sd}) \\\\
-        S &\\sim N(\\mu = ${s.mean},\\ \\sigma = ${s.sd}) \\\\
-        O + S &\\sim N\\!\\left(${o.mean} + ${s.mean},\\ \\sqrt{${o.sd}^2 + ${s.sd}^2}\\right) = N(${o.mean + s.mean},\\ ${dp(sig)})
-      \\end{aligned}`)}`;
+        O &= ${o.mean} + ${o.sd}z \\quad (\\text{${Math.round(o.sd * o.zStep * 600) / 10} s apart}) \\qquad S = ${s.mean} + ${s.sd}z \\quad (\\text{${Math.round(s.sd * s.zStep * 600) / 10} s apart}) \\\\
+        z &\\in \\{-${zMax},\\ -${zMax - o.zStep},\\ \\dots,\\ ${zMax}\\} \\qquad P(z) = P(z - ${hz} \\le Z < z + ${hz}) = \\Phi(z + ${hz}) - \\Phi(z - ${hz})
+      \\end{aligned}`)}
+      <p class="note">O and S use the same 27 z-values, so they have the same probabilities. Each is still centred on its mean (the distribution is symmetric), and its SD is almost the same as the original normal's.</p>
+      <div class="scroll-box">${table(['#', 'z', 'Overworld O', 'Stronghold S', 'Area under N(0, 1)', 'P'], travelRows)}</div>`;
 
     const chart = Sim.ticketChart();
     const ref = C.reference;
@@ -171,211 +190,438 @@
           <p class="note">${tex('2^{64}')} is divisible by 4, so every remainder is exactly equally likely.</p></div>
         <div class="mini-card"><h3>Dragon perch <small>5 outcomes · uniform</small></h3>${dragon}</div>
       </div>
+      <div class="mini-card wide"><h3>Travel times <small>normal · limited to ${o.values} values each</small></h3>${travel}</div>
       <div class="mini-card wide"><h3>Blaze rods <small>${tex('R \\sim \\text{Binomial}(n,\\ 0.5)')} · n depends on Round 1</small></h3>
         ${math('P(R = k) = \\binom{n}{k}(0.5)^k(0.5)^{n-k} = \\frac{\\binom{n}{k}}{2^n} \\qquad P(R \\ge 2) = 1 - P(R=0) - P(R=1) = 1 - \\frac{1 + n}{2^n}')}
         <div class="scroll-x">${rods}</div></div>
-      <div class="mini-card wide"><h3>Bastion <small>${strategy === 'barter' ? 'barter strategy' : 'raid strategy · conditional probability'}</small></h3>
-        <p class="note">${strategy === 'barter'
-          ? `A bastion is found with P = ${b.findChance}. Bartering costs the raid's expected death penalty: P(die) × penalty.`
-          : `A bastion is found with P = ${b.findChance}. Given one is found, the chance of dying depends on Round 1, so the multiplication rule gives each outcome's probability:`}</p>
-        ${strategy === 'barter' ? math(`P(\\text{barter}) = ${b.findChance}, \\qquad \\text{cost} = P(\\text{die} \\mid \\text{found}) \\times \\text{penalty}`) : math('P(\\text{found} \\cap \\text{die}) = P(\\text{found}) \\cdot P(\\text{die} \\mid \\text{found})')}
+      <div class="mini-card wide"><h3>Bastion <small>conditional probability</small></h3>
+        <p class="note">A bastion is found with P = ${b.findChance}. Given one is found, the chance of dying depends on Round 1, so the multiplication rule gives each outcome's probability:</p>
+        ${math('P(\\text{found} \\cap \\text{die}) = P(\\text{found}) \\cdot P(\\text{die} \\mid \\text{found})')}
         <p class="note">Each cell shows the probability, with the time it adds underneath.</p>
         <div class="scroll-x">${bast}</div></div>
-      <div class="mini-grid">
-        <div class="mini-card"><h3>Travel times <small>normal</small></h3>${travel}</div>
-        <div class="mini-card"><h3>Tickets from finish time</h3>
-          <p class="note">Finish times t are compared with N(${ref.mean}, ${ref.sd}), fit from simulated runs. The fastest 10% earn 10 tickets, the slowest 10% earn 1.</p>
-          ${math(`z = \\frac{t - ${ref.mean}}{${ref.sd}} \\qquad \\text{tickets} = 10 - \\left\\lfloor 10\\,\\Phi(z) \\right\\rfloor`)}
-          ${tix}</div>
-      </div>`;
+      <div class="mini-card wide"><h3>Tickets from finish time</h3>
+        <p class="note">Finish times t are compared with N(${ref.mean}, ${ref.sd}), fit from simulated runs. The fastest 10% earn 10 tickets, the slowest 10% earn 1.</p>
+        ${math(`z = \\frac{t - ${ref.mean}}{${ref.sd}} \\qquad \\text{tickets} = 10 - \\left\\lfloor 10\\,\\Phi(z) \\right\\rfloor`)}
+        ${tix}</div>`;
   }
 
   // ------------------------------------------------------------ tree
-  function treeSVG(view) {
-    const ds = view === 'all' ? [0, 1, 2, 3] : [Number(view)];
-    const col = [0, 132, 264, 396, 528, 660];
-    const BW = 92, BH = 18, ROW = 21, PAD = 16;
-    const nodes = [], edges = [];
-    let row = 0;
-    const leafText = [];
-    const DC = [css('--peaceful'), css('--easy'), css('--normal'), css('--hard')];
+  // The full tree has one leaf per path (87,480), far too many to draw at once,
+  // so the page draws only the rows on screen onto a canvas as you scroll.
+  // The SVG download contains the whole view.
+  const TREE = {
+    BW: 96, BH: 18, ROW: 20, TOP: 56, HEAD: 44, GAP: 152,
+    heads: ['Seed', 'Difficulty', 'Overworld O', 'Fortress', 'Bastion', 'Raid', 'Stronghold S', 'Dragon'],
+  };
+  TREE.col = TREE.heads.map((_, i) => i * TREE.GAP);
+  TREE.right = TREE.col[7] + TREE.BW + 14;
+  TREE.W = TREE.right + 250;
+  const treeCache = {};
 
-    function add(level, label, color = '#e8e8ee') {
-      const n = { level, label, color, children: [], y: 0 };
-      nodes.push(n);
-      return n;
-    }
-    const root = add(0, 'Seed mod 4');
-    ds.forEach(d => {
+  function buildTree(view) {
+    if (treeCache[view]) return treeCache[view];
+    const { ROW, TOP, BH } = TREE;
+    const ds = view === 'all' ? [0, 1, 2, 3] : [Number(view)];
+    const DC = [css('--peaceful'), css('--easy'), css('--normal'), css('--hard')];
+    const levels = Array.from({ length: 8 }, () => []);
+    let row = 0;
+    const node = (level, label, p, color = '#e8e8ee') => { const n = { level, label, p, color, y: 0, first: 0, last: 0 }; levels[level].push(n); return n; };
+    const close = (n, kids) => { n.first = kids[0].y; n.last = kids[kids.length - 1].y; n.y = (n.first + n.last) / 2; return n; };
+    const b = C.bastion;
+
+    const root = node(0, 'Seed mod 4', '');
+    const dNodes = ds.map(d => {
       const info = model.byDiff[d];
-      const dn = add(1, D[d], DC[d]);
-      edges.push({ from: root, to: dn, p: '1/4' });
-      info.fortress.forEach(fo => {
-        const fn = add(2, fo.label);
-        edges.push({ from: dn, to: fn, p: dp(fo.p) });
-        const branches = strategy === 'barter'
-          ? [{ mid: 'Bastion', midP: C.bastion.findChance, kids: [{ key: 'barter', label: 'Barter', p: '1' }] },
-            { mid: 'No bastion', midP: 1 - C.bastion.findChance, kids: [{ key: 'ender', label: 'Endermen', p: '1' }] }]
-          : [{ mid: 'Bastion', midP: C.bastion.findChance, kids: [
-              { key: 'survive', label: 'Survive', p: dp(1 - C.bastion.deathChance[d], 2) },
-              { key: 'die', label: 'Die', p: dp(C.bastion.deathChance[d], 2) }] },
-            { mid: 'No bastion', midP: 1 - C.bastion.findChance, kids: [{ key: 'ender', label: 'Endermen', p: '1' }] }];
-        branches.forEach(br => {
-          const bn = add(3, br.mid);
-          edges.push({ from: fn, to: bn, p: dp(br.midP, 2) });
-          br.kids.forEach(k => {
-            const kn = add(4, k.label, k.key === 'die' ? css('--red') : '#e8e8ee');
-            edges.push({ from: bn, to: kn, p: k.p });
-            info.dragons.forEach(t => {
-              const leaf = model.leaves.find(l => l.d === d && l.fortress.key === fo.key && l.bastion.key === k.key && Math.abs(l.dragon - t) < 1e-9);
-              const ln = add(5, fmtM(t));
-              ln.y = PAD + row * ROW + BH / 2;
-              ln.leaf = leaf;
-              row++;
-              edges.push({ from: kn, to: ln, p: `1/${info.dragons.length}` });
-              leafText.push(ln);
+      let li = info.first;
+      const dn = node(1, D[d], '1/4', DC[d]);
+      const oNodes = model.overworld.map(ow => {
+        const on = node(2, `O = ${travelLabel(ow)}`, dp(ow.p));
+        const fNodes = info.fortress.map(fo => {
+          const fn = node(3, fo.label, dp(fo.p));
+          const groups = [
+            { label: 'Bastion', p: dp(b.findChance, 2), kids: info.bastion.slice(0, 2) },
+            { label: 'No bastion', p: dp(1 - b.findChance, 2), kids: info.bastion.slice(2) },
+          ];
+          const gNodes = groups.map(g => {
+            const gn = node(4, g.label, g.p);
+            const kNodes = g.kids.map(ba => {
+              const kn = node(5, ba.key === 'survive' ? 'Survive' : ba.key === 'die' ? 'Die' : 'Endermen', ba.key === 'ender' ? '1' : dp(ba.cond, 2), ba.key === 'die' ? css('--red') : '#e8e8ee');
+              const sNodes = model.stronghold.map(sh => {
+                const sn = node(6, `S = ${travelLabel(sh)}`, dp(sh.p));
+                const lNodes = info.dragons.map(t => {
+                  const ln = node(7, fmtM(t), `1/${info.dragons.length}`);
+                  ln.y = ln.first = ln.last = TOP + row * ROW + BH / 2;
+                  ln.leaf = li++;
+                  row++;
+                  return ln;
+                });
+                return close(sn, lNodes);
+              });
+              return close(kn, sNodes);
             });
+            return close(gn, kNodes);
           });
+          return close(fn, gNodes);
         });
+        return close(on, fNodes);
       });
+      return close(dn, oNodes);
     });
-    // parent y = middle of children
-    for (let lv = 4; lv >= 0; lv--) {
-      nodes.filter(n => n.level === lv).forEach(n => {
-        const kids = edges.filter(e => e.from === n).map(e => e.to);
-        n.y = (Math.min(...kids.map(k => k.y)) + Math.max(...kids.map(k => k.y))) / 2;
-      });
+    close(root, dNodes);
+    const t = { view, levels, rows: row, H: TOP + row * ROW + 16, firstLeaf: levels[7][0].leaf };
+    treeCache[view] = t;
+    return t;
+  }
+
+  // first index in a level whose extent reaches y
+  function lowerBound(arr, y) {
+    let lo = 0, hi = arr.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid].last < y) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+
+  // Draw rows y0..y1 of tree t onto ctx (already translated so tree coordinates work).
+  function paintTree(ctx, t, y0, y1, sel) {
+    const { BW, BH, col, right } = TREE;
+    ctx.font = `11px ${FONT}`;
+    ctx.textBaseline = 'alphabetic';
+    const leaves = model.leaves;
+    t.levels.forEach((arr, L) => {
+      for (let i = lowerBound(arr, y0 - 30); i < arr.length && arr[i].first <= y1 + 30; i++) {
+        const n = arr[i];
+        // connector down to the children
+        if (L < 7) {
+          const x0 = col[L] + BW, mx = x0 + 14;
+          ctx.fillStyle = '#4b4b58';
+          ctx.fillRect(x0, n.y - 0.75, mx - x0, 1.5);
+          ctx.fillRect(mx - 0.75, n.first, 1.5, n.last - n.first);
+        }
+        if (n.y < y0 - 20 || n.y > y1 + 20) continue;
+        if (L === 7 && n.leaf === sel) {
+          ctx.fillStyle = 'rgba(255, 216, 74, 0.16)';
+          ctx.fillRect(col[7] - 40, n.y - TREE.ROW / 2, TREE.W - col[7] + 40, TREE.ROW);
+        }
+        // incoming edge + its probability
+        if (L > 0) {
+          const mx = col[L - 1] + BW + 14;
+          ctx.fillStyle = '#4b4b58';
+          ctx.fillRect(mx, n.y - 0.75, col[L] - mx, 1.5);
+          ctx.fillStyle = '#ffd84a';
+          ctx.textAlign = 'right';
+          ctx.fillText(n.p, col[L] - 3, n.y - 3);
+        }
+        ctx.fillStyle = '#1b1b22';
+        ctx.fillRect(col[L], n.y - BH / 2, BW, BH);
+        ctx.strokeStyle = L === 1 ? n.color : '#3a3a46';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(col[L] + 0.75, n.y - BH / 2 + 0.75, BW - 1.5, BH - 1.5);
+        ctx.fillStyle = n.color;
+        ctx.textAlign = 'left';
+        ctx.fillText(n.label, col[L] + 6, n.y + 4);
+        if (L === 7) {
+          const l = leaves[n.leaf];
+          ctx.fillStyle = '#e8e8ee';
+          ctx.fillText(pTxt(l.p), right, n.y + 4);
+          ctx.fillText(fmtS(l.time), right + 112, n.y + 4);
+          ctx.fillStyle = l.tickets >= good ? '#6fdc5a' : '#9d9daa';
+          ctx.textAlign = 'right';
+          ctx.fillText(String(l.tickets), right + 232, n.y + 4);
+        }
+      }
+    });
+  }
+  // Column names, plus the branch the top row of the view belongs to at each level.
+  function paintTreeHead(ctx, sx, sy, t) {
+    const { col, right, HEAD } = TREE;
+    ctx.fillStyle = '#16161c';
+    ctx.fillRect(sx, 0, TREE.W, HEAD);
+    ctx.fillStyle = '#2a2a33';
+    ctx.fillRect(sx, HEAD - 1, TREE.W, 1);
+    const y = sy + HEAD + TREE.ROW / 2;
+    ctx.font = `11px ${FONT}`;
+    ctx.textAlign = 'left';
+    for (let L = 1; L <= 6; L++) {
+      const arr = t.levels[L];
+      const n = arr[Math.min(arr.length - 1, lowerBound(arr, y))];
+      if (!n) continue;
+      ctx.fillStyle = L === 1 ? n.color : '#ffd84a';
+      ctx.fillText(`${n.label}${L > 1 ? `  (${n.p})` : ''}`, col[L] + 2, 35);
     }
-    const W = col[5] + BW + 300, H = PAD * 2 + row * ROW + 20;
-    let out = `<rect width="${W}" height="${H}" fill="#101015"/>`;
-    out += `<g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11">`;
-    edges.forEach(e => {
-      const x0 = col[e.from.level] + BW, x1 = col[e.to.level], mx = x0 + 14;
-      out += `<path d="M${x0} ${e.from.y} H${mx} V${e.to.y} H${x1}" fill="none" stroke="#4b4b58" stroke-width="1.5"/>`;
-      out += `<text x="${x1 - 4}" y="${e.to.y - 4}" text-anchor="end" fill="#ffd84a">${e.p}</text>`;
-    });
-    nodes.forEach(n => {
-      out += `<rect x="${col[n.level]}" y="${n.y - BH / 2}" width="${BW}" height="${BH}" fill="#1b1b22" stroke="${n.level === 1 ? n.color : '#3a3a46'}" stroke-width="1.5"/>`;
-      out += `<text x="${col[n.level] + 6}" y="${n.y + 4}" fill="${n.color}">${esc(n.label)}</text>`;
-    });
-    out += `<text x="${col[5] + BW + 12}" y="${PAD - 4}" fill="#9d9daa">P(path)       E[tickets]</text>`;
-    leafText.forEach(n => {
-      out += `<text x="${col[5] + BW + 12}" y="${n.y + 4}" fill="#e8e8ee">${n.leaf.p.toFixed(6)}    <tspan fill="#6fdc5a">${n.leaf.eTix.toFixed(2)}</tspan></text>`;
-    });
-    out += '</g>';
-    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg>`, W, H, leaves: row };
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillStyle = '#9d9daa';
+    ctx.textAlign = 'left';
+    TREE.heads.forEach((h, i) => ctx.fillText(h, col[i] + 2, 16));
+    ctx.fillText('P(path)', right, 16);
+    ctx.fillText('Time', right + 112, 16);
+    ctx.textAlign = 'right';
+    ctx.fillText('Tix', right + 232, 16);
+  }
+
+  let treeT = null;
+  function drawTreeView() {
+    const wrap = $('#tree-wrap'), cv = $('#tree-cv');
+    if (!wrap || !treeT) return;
+    const dpr = window.devicePixelRatio || 1;
+    const vw = wrap.clientWidth, vh = wrap.clientHeight;
+    if (cv.width !== Math.round(vw * dpr) || cv.height !== Math.round(vh * dpr)) {
+      cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
+      cv.style.width = `${vw}px`; cv.style.height = `${vh}px`;
+      $('#tree-space').style.marginTop = `${-vh}px`;
+    }
+    const sx = wrap.scrollLeft, sy = wrap.scrollTop;
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#101015';
+    ctx.fillRect(0, 0, vw, vh);
+    ctx.translate(-sx, -sy);
+    paintTree(ctx, treeT, sy, sy + vh, selLeaf);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.translate(-sx, 0);
+    paintTreeHead(ctx, sx, sy, treeT);
+  }
+
+  function treeSVGParts(t) {
+    const { BW, BH, col, right, W } = TREE;
+    const leaves = model.leaves;
+    const parts = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${t.H}" width="${W}" height="${t.H}"><rect width="${W}" height="${t.H}" fill="#101015"/><g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="11">`];
+    parts.push(...TREE.heads.map((h, i) => `<text x="${col[i] + 2}" y="16" fill="#9d9daa">${h}</text>`),
+      `<text x="${right}" y="16" fill="#9d9daa">P(path)</text><text x="${right + 112}" y="16" fill="#9d9daa">Time</text><text x="${right + 232}" y="16" text-anchor="end" fill="#9d9daa">Tix</text>`);
+    t.levels.forEach((arr, L) => arr.forEach(n => {
+      let s = '';
+      if (L < 7) s += `<path d="M${col[L] + BW} ${n.y}h14M${col[L] + BW + 14} ${n.first}V${n.last}" stroke="#4b4b58" stroke-width="1.5"/>`;
+      if (L > 0) s += `<path d="M${col[L - 1] + BW + 14} ${n.y}H${col[L]}" stroke="#4b4b58" stroke-width="1.5"/><text x="${col[L] - 3}" y="${n.y - 3}" text-anchor="end" fill="#ffd84a">${n.p}</text>`;
+      s += `<rect x="${col[L]}" y="${n.y - BH / 2}" width="${BW}" height="${BH}" fill="#1b1b22" stroke="${L === 1 ? n.color : '#3a3a46'}" stroke-width="1.5"/><text x="${col[L] + 6}" y="${n.y + 4}" fill="${n.color}">${esc(n.label)}</text>`;
+      if (L === 7) {
+        const l = leaves[n.leaf];
+        s += `<text x="${right}" y="${n.y + 4}" fill="#e8e8ee">${pTxt(l.p)}</text><text x="${right + 112}" y="${n.y + 4}" fill="#e8e8ee">${fmtS(l.time)}</text><text x="${right + 232}" y="${n.y + 4}" text-anchor="end" fill="${l.tickets >= good ? '#6fdc5a' : '#9d9daa'}">${l.tickets}</text>`;
+      }
+      parts.push(s);
+    }));
+    parts.push('</g></svg>');
+    return parts;
+  }
+
+  function scrollTreeTo(i) {
+    const wrap = $('#tree-wrap');
+    if (!wrap || !treeT) return;
+    const r = i - treeT.firstLeaf;
+    if (r < 0 || r >= treeT.rows) return;
+    wrap.scrollTop = Math.max(0, TREE.TOP + r * TREE.ROW - wrap.clientHeight / 2);
+    drawTreeView();
   }
 
   function renderTree() {
-    const t = treeSVG(treeView);
+    treeT = buildTree(treeView);
     const tabs = [['all', 'ALL'], ...D.map((d, i) => [String(i), d.toUpperCase()])];
+    const mb = Math.max(1, Math.round(treeT.rows * 0.56 / 1000));
     $('#tree').innerHTML = `
       <h2>FULL TREE DIAGRAM</h2>
-      <p>Every possible game, from the seed to the dragon. The number on each branch is the probability of that branch <b>given everything to its left</b>. Multiply along a path to get the probability of that whole path (it's on the right, with the expected tickets for that path). ${strategy === 'barter' ? 'Barter strategy' : 'Raid strategy'}: <b>${t.leaves}</b> paths in this view, <b>${model.leaves.length}</b> in total.</p>
+      <p>Every possible game, from the seed to the dragon, in the order it is played. The number on each branch is the probability of that branch <b>given everything to its left</b>. Multiply along a path to get the probability of that whole path; it is on the right, with the finish time and the tickets that path wins (green = a good prize). The two travel times each split into ${C.overworld.values} branches, so the tree has <b>${model.leaves.length.toLocaleString()}</b> paths: ${tex(`4 \\times ${model.overworld.length} \\times 2 \\times 3 \\times ${model.stronghold.length} \\times 5 = ${model.leaves.length.toLocaleString().replace(/,/g, '{,}')}`)}. This view has <b>${treeT.rows.toLocaleString()}</b>.</p>
+      <p class="note">The tree is far too tall to see at once, so the box draws the part you scroll to. The second header line shows which branch you are in at each level, with its probability. Jump to a path number, or click a path to see its working below. The SVG download is the whole view (about ${mb} MB); the PNG is the part on screen.</p>
       <div class="controls">
         <div class="tabs" id="tree-tabs">${tabs.map(([k, l]) => `<button type="button" class="tab ${treeView === k ? 'active' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
+        <label>Path # <input id="tree-jump" class="num-input" type="number" min="1" max="${model.leaves.length}" value="${selLeaf + 1}"></label>
         <button class="btn" id="tree-svg">DOWNLOAD SVG</button>
-        <button class="btn" id="tree-png">DOWNLOAD PNG</button>
+        <button class="btn" id="tree-png">DOWNLOAD PNG (ON SCREEN)</button>
       </div>
-      <div class="tree-wrap">${t.svg}</div>`;
+      <div class="tree-wrap" id="tree-wrap" style="height:${Math.min(720, treeT.H)}px"><canvas id="tree-cv"></canvas><div id="tree-space" style="width:${TREE.W}px;height:${treeT.H}px"></div></div>`;
     $('#tree-tabs').querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => { treeView = b.dataset.k; renderTree(); }));
-    const name = `any-odds-tree-${strategy}-${treeView === 'all' ? 'all' : D[treeView].toLowerCase()}`;
-    $('#tree-svg').addEventListener('click', () => download(`${name}.svg`, new Blob([t.svg], { type: 'image/svg+xml' })));
-    $('#tree-png').addEventListener('click', () => {
-      const im = new Image();
-      im.onload = () => {
-        const cv = document.createElement('canvas');
-        cv.width = t.W * 2; cv.height = t.H * 2;
-        const ctx = cv.getContext('2d');
-        ctx.scale(2, 2);
-        ctx.drawImage(im, 0, 0);
-        canvasPNG(cv, `${name}.png`);
-      };
-      im.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(t.svg)}`;
+    const wrap = $('#tree-wrap');
+    let raf = 0;
+    wrap.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawTreeView(); }); });
+    wrap.addEventListener('click', e => {
+      const r = wrap.getBoundingClientRect();
+      const y = e.clientY - r.top + wrap.scrollTop;
+      const row = Math.floor((y - TREE.TOP) / TREE.ROW);
+      if (row >= 0 && row < treeT.rows) selectPath(treeT.firstLeaf + row, { tree: false });
     });
+    $('#tree-jump').addEventListener('change', e => {
+      const i = Math.round(Number(e.target.value)) - 1;
+      if (!(i >= 0 && i < model.leaves.length)) return;
+      selectPath(i);
+    });
+    const name = `any-odds-tree-${treeView === 'all' ? 'all' : D[treeView].toLowerCase()}`;
+    $('#tree-svg').addEventListener('click', () => download(`${name}.svg`, new Blob(treeSVGParts(treeT), { type: 'image/svg+xml' })));
+    $('#tree-png').addEventListener('click', () => {
+      const vh = wrap.clientHeight, sy = wrap.scrollTop;
+      const cv = document.createElement('canvas');
+      cv.width = TREE.W * 2; cv.height = vh * 2;
+      const ctx = cv.getContext('2d');
+      ctx.scale(2, 2);
+      ctx.fillStyle = '#101015';
+      ctx.fillRect(0, 0, TREE.W, vh);
+      ctx.save(); ctx.translate(0, -sy); paintTree(ctx, treeT, sy, sy + vh, -1); ctx.restore();
+      paintTreeHead(ctx, 0, sy, treeT);
+      canvasPNG(cv, `${name}-paths-${treeT.firstLeaf + Math.max(0, Math.floor((sy - TREE.TOP) / TREE.ROW)) + 1}.png`);
+    });
+    drawTreeView();
+    scrollTreeTo(selLeaf);
+  }
+  window.addEventListener('resize', () => drawTreeView());
+
+  // Select a path everywhere: tree highlight, table page, worked example.
+  function selectPath(i, { tree = true } = {}) {
+    selLeaf = i;
+    const l = model.leaves[i];
+    if (treeView !== 'all' && Number(treeView) !== l.d) { treeView = String(l.d); renderTree(); } else if (tree) scrollTreeTo(i); else drawTreeView();
+    const jump = $('#tree-jump');
+    if (jump) jump.value = i + 1;
+    if (pathIdx && !pathIdx.includes(i)) { pathFilter = { d: 'all', k: 'all' }; pathIdx = null; }
+    const idx = filteredPaths();
+    pathPage = Math.floor(idx.indexOf(i) / PER_PAGE);
+    renderPathTable();
+    renderWorked();
   }
 
   // ------------------------------------------------------------ every path
   function pathLabel(l) {
-    return `${l.difficulty} → ${l.fortress.label} → ${l.bastion.label} → perch ${fmtM(l.dragon)}`;
+    return `${l.difficulty} → overworld ${fmtS(l.overworld.time)} → ${l.fortress.label} → ${l.bastion.label} → stronghold ${fmtS(l.stronghold.time)} → perch ${fmtM(l.dragon)}`;
   }
   function pathCalc(l) {
-    const parts = ['\\frac14', dp(l.fortress.p)];
+    const parts = ['\\frac14', sig(l.overworld.p), dp(l.fortress.p)];
     if (l.bastion.key === 'survive' || l.bastion.key === 'die') parts.push(String(C.bastion.findChance), dp(l.bastion.cond, 2));
     else parts.push(dp(l.bastion.p, 2));
-    parts.push(`\\frac{1}{${Math.round(1 / l.pDragon)}}`);
+    parts.push(sig(l.stronghold.p), `\\frac{1}{${Math.round(1 / l.pDragon)}}`);
     return parts.join(' \\times ');
+  }
+
+  function filteredPaths() {
+    if (pathIdx) return pathIdx;
+    const out = [];
+    model.leaves.forEach((l, i) => {
+      if (pathFilter.d !== 'all' && l.d !== Number(pathFilter.d)) return;
+      if (pathFilter.k !== 'all' && l.tickets !== Number(pathFilter.k)) return;
+      out.push(i);
+    });
+    pathIdx = out;
+    return out;
   }
 
   function renderPaths() {
     const leaves = model.leaves;
     if (selLeaf >= leaves.length) selLeaf = 0;
-    const rows = leaves.map((l, i) => `
-      <tr data-i="${i}" class="${i === selLeaf ? 'sel' : ''}">
-        <td>${i + 1}</td><td class="${DKEY[l.d]}">${l.difficulty}</td><td>${l.fortress.label}</td><td>${l.bastion.label}</td><td>${fmtM(l.dragon)}</td>
-        <td>${tex(pathCalc(l))}</td><td><b>${l.p.toFixed(6)}</b></td><td>${fmtS(l.c)}</td><td>${fmtS(l.eTime)}</td>
-        <td>${dp(l.pk.slice(good).reduce((a, v) => a + v, 0))}</td><td>${l.eTix.toFixed(3)}</td>
-      </tr>`).join('');
     $('#paths').innerHTML = `
-      <h2>EVERY OUTCOME (${leaves.length} PATHS)</h2>
-      <p>Each row is one path through the tree. P(path) uses the multiplication rule. <b>c</b> is the time the randomizers add on that path; the two travel times add ${tex(`N(${model.mu},\\ ${dp(model.sigma)})`)} on top, so the finish time on a path is ${tex(`T \\sim N(c + ${model.mu},\\ ${dp(model.sigma)})`)}. Click a row to see the full working below.</p>
-      <div class="controls"><button class="btn" id="paths-csv">DOWNLOAD TABLE (CSV)</button><span class="dim">Sum of all P(path) = ${model.totalP.toFixed(10)}</span></div>
+      <h2>EVERY OUTCOME (${leaves.length.toLocaleString()} PATHS)</h2>
+      <p>Each row is one path through the tree. P(path) uses the multiplication rule. Because every randomizer is discrete, each path has one exact finish time, so it always wins the same number of tickets. Click a row to see the full working below.</p>
+      <div class="controls">
+        <label>Difficulty <select id="pf-d"><option value="all">All</option>${D.map((d, i) => `<option value="${i}" ${pathFilter.d === String(i) ? 'selected' : ''}>${d}</option>`).join('')}</select></label>
+        <label>Tickets <select id="pf-k"><option value="all">All</option>${Array.from({ length: K }, (_, j) => K - j).map(k => `<option value="${k}" ${pathFilter.k === String(k) ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        <button class="btn" id="paths-csv">DOWNLOAD ALL PATHS (CSV)</button>
+        <span class="dim">Sum of all P(path) = ${model.totalP.toFixed(10)}</span>
+      </div>
+      <div id="paths-body"></div>
+      <div id="worked"></div>`;
+    const onFilter = () => { pathFilter = { d: $('#pf-d').value, k: $('#pf-k').value }; pathIdx = null; pathPage = 0; renderPathTable(); };
+    $('#pf-d').addEventListener('change', onFilter);
+    $('#pf-k').addEventListener('change', onFilter);
+    $('#paths-csv').addEventListener('click', () => {
+      const head = 'path,difficulty,overworld_min,p_overworld,fortress,p_fortress,bastion,p_bastion,stronghold_min,p_stronghold,dragon_min,p_dragon,p_path,finish_time_min,z,tickets';
+      const lines = [head];
+      leaves.forEach((l, i) => lines.push([i + 1, l.difficulty, l.overworld.time, l.overworld.p, l.fortress.label, l.fortress.p, l.bastion.label, l.bastion.p, l.stronghold.time, l.stronghold.p, l.dragon, l.pDragon, l.p, +l.time.toFixed(4), +l.z.toFixed(4), l.tickets].join(',')));
+      download('any-odds-paths.csv', new Blob([lines.join('\n')], { type: 'text/csv' }));
+    });
+    const idx = filteredPaths();
+    const at = idx.indexOf(selLeaf);
+    pathPage = at >= 0 ? Math.floor(at / PER_PAGE) : 0;
+    renderPathTable();
+    renderWorked();
+  }
+
+  function renderPathTable() {
+    const body = $('#paths-body');
+    if (!body) return;
+    const leaves = model.leaves;
+    const idx = filteredPaths();
+    const pages = Math.max(1, Math.ceil(idx.length / PER_PAGE));
+    pathPage = Math.min(Math.max(0, pathPage), pages - 1);
+    const slice = idx.slice(pathPage * PER_PAGE, (pathPage + 1) * PER_PAGE);
+    const sumP = idx.reduce((a, i) => a + leaves[i].p, 0);
+    const rows = slice.map(i => {
+      const l = leaves[i];
+      return `<tr data-i="${i}" class="${i === selLeaf ? 'sel' : ''}">
+        <td>${i + 1}</td><td class="${DKEY[l.d]}">${l.difficulty}</td><td>${fmtS(l.overworld.time)}</td><td>${l.fortress.label}</td><td>${l.bastion.label}</td><td>${fmtS(l.stronghold.time)}</td><td>${fmtM(l.dragon)}</td>
+        <td>${tex(pathCalc(l))}</td><td><b>${pHTML(l.p)}</b></td><td>${fmtS(l.time)}</td><td>${dp(l.z, 3)}</td><td><b>${l.tickets}</b></td><td>${l.tickets >= good ? 'yes' : 'no'}</td>
+      </tr>`;
+    }).join('');
+    const nav = `<div class="controls pager">
+        <button class="btn" data-go="first" ${pathPage === 0 ? 'disabled' : ''}>&laquo;</button>
+        <button class="btn" data-go="prev" ${pathPage === 0 ? 'disabled' : ''}>&lsaquo; PREV</button>
+        <label>Page <input class="num-input" id="pf-page" type="number" min="1" max="${pages}" value="${pathPage + 1}"> of ${pages.toLocaleString()}</label>
+        <button class="btn" data-go="next" ${pathPage >= pages - 1 ? 'disabled' : ''}>NEXT &rsaquo;</button>
+        <button class="btn" data-go="last" ${pathPage >= pages - 1 ? 'disabled' : ''}>&raquo;</button>
+        <span class="dim">${idx.length.toLocaleString()} path${idx.length === 1 ? '' : 's'} match · their total probability = ${dp(sumP, 6)}</span>
+      </div>`;
+    body.innerHTML = `${nav}
       <div class="scroll-box">
         <table class="table" id="paths-table">
-          <tr><th>#</th><th>Difficulty</th><th>Fortress</th><th>Bastion</th><th>Dragon</th><th>P(path) =</th><th>P(path)</th><th>c</th><th>E[time]</th><th>P(≥${good} tix)</th><th>E[tickets]</th></tr>
+          <tr><th>#</th><th>Difficulty</th><th>Overworld</th><th>Fortress</th><th>Bastion</th><th>Stronghold</th><th>Dragon</th><th>P(path) =</th><th>P(path)</th><th>Finish time</th><th>z</th><th>Tickets</th><th>Good (≥${good})</th></tr>
           ${rows}
         </table>
-      </div>
-      <div id="worked"></div>`;
+      </div>`;
+    body.querySelectorAll('[data-go]').forEach(btn => btn.addEventListener('click', () => {
+      const g = btn.dataset.go;
+      pathPage = g === 'first' ? 0 : g === 'prev' ? pathPage - 1 : g === 'next' ? pathPage + 1 : pages - 1;
+      renderPathTable();
+    }));
+    $('#pf-page').addEventListener('change', e => { pathPage = Math.round(Number(e.target.value)) - 1 || 0; renderPathTable(); });
     $('#paths-table').querySelectorAll('tr[data-i]').forEach(tr => tr.addEventListener('click', () => {
       selLeaf = Number(tr.dataset.i);
       $('#paths-table').querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel'));
       tr.classList.add('sel');
+      const l = model.leaves[selLeaf];
+      if (treeView !== 'all' && Number(treeView) !== l.d) { treeView = String(l.d); renderTree(); } else scrollTreeTo(selLeaf);
+      const jump = $('#tree-jump');
+      if (jump) jump.value = selLeaf + 1;
       renderWorked();
     }));
-    $('#paths-csv').addEventListener('click', () => downloadCSV(`any-odds-paths-${strategy}.csv`, leaves.map((l, i) => ({
-      path: i + 1, difficulty: l.difficulty, fortress: l.fortress.label, bastion: l.bastion.label, dragon_min: l.dragon,
-      p_path: l.p, fixed_time_min: +l.c.toFixed(4), expected_time_min: +l.eTime.toFixed(4),
-      ...Object.fromEntries(Array.from({ length: K }, (_, j) => [`p_${j + 1}_tickets`, +l.pk[j + 1].toFixed(6)])),
-      expected_tickets: +l.eTix.toFixed(4),
-    }))));
-    renderWorked();
+  }
+
+  function travelP(v, last) {
+    const hz = C.overworld.zStep / 2;
+    if (v.i === 0) return `P(Z < ${dp(v.z + hz, 3)}) = \\Phi(${dp(v.z + hz, 3)})`;
+    if (v.i === last) return `P(Z \\ge ${dp(v.z - hz, 3)}) = 1 - \\Phi(${dp(v.z - hz, 3)})`;
+    return `P(${dp(v.z - hz, 3)} \\le Z < ${dp(v.z + hz, 3)}) = \\Phi(${dp(v.z + hz, 3)}) - \\Phi(${dp(v.z - hz, 3)})`;
   }
 
   function renderWorked() {
+    const el = $('#worked');
+    if (!el) return;
     const l = model.leaves[selLeaf];
     const d = l.d, f = C.fortress, b = C.bastion;
-    const pieces = [`fortress ${fmtM(f.baseTime)}`];
-    if (l.fortress.key === 'fail') pieces.push(`rod penalty ${fmtM(f.failPenalty[d])}`);
-    if (l.bastion.key === 'die') pieces.push(`bastion ${fmtM(b.baseTime)}`, `death ${fmtM(b.deathPenalty[d])}`);
-    else if (l.bastion.key === 'ender') pieces.push(`bastion ${fmtM(b.baseTime)}`, `endermen ${fmtM(b.noBastionPenalty)}`);
-    else if (l.bastion.key === 'barter') pieces.push(`bastion ${fmtM(b.baseTime)}`, `barter ${fmtS(b.deathChance[d] * b.deathPenalty[d])}`);
-    else pieces.push(`bastion ${fmtM(b.baseTime)}`);
-    pieces.push(`dragon ${fmtM(l.dragon)}`);
-    const mu = l.c + model.mu, sg = model.sigma;
-    const zt = v => (v === -Infinity ? '-\\infty' : v === Infinity ? '\\infty' : dp(v, 2));
-    const rows = model.intervals.map(({ k, lo, hi }) => {
-      const zl = zt(lo === -Infinity ? lo : (lo - mu) / sg), zh = zt(hi === Infinity ? hi : (hi - mu) / sg);
-      const range = lo === -Infinity ? `T < ${ttS(hi)}` : hi === Infinity ? `T \\ge ${ttS(lo)}` : `${ttS(lo)} \\le T < ${ttS(hi)}`;
-      return [k, tex(range), tex(`P(${zl} < Z < ${zh})`), dp(l.pk[k], 5), dp(k * l.pk[k], 4)];
-    }).reverse();
+    const last = model.overworld.length - 1;
+    const pieces = [['overworld', l.overworld.time], ['fortress', f.baseTime]];
+    if (l.fortress.key === 'fail') pieces.push(['rod penalty', f.failPenalty[d]]);
+    pieces.push(['bastion', b.baseTime]);
+    if (l.bastion.key === 'die') pieces.push(['death', b.deathPenalty[d]]);
+    else if (l.bastion.key === 'ender') pieces.push(['endermen', b.noBastionPenalty]);
+    pieces.push(['stronghold', l.stronghold.time], ['dragon', l.dragon]);
+    const terms = pieces.map(([name, v]) => `\\underbrace{${ttS(v)}}_{\\text{${name}}}`);
     const bastFactor = l.bastion.key === 'survive' || l.bastion.key === 'die'
       ? `P(\\text{bastion}) \\cdot P(\\text{${l.bastion.key}} \\mid \\text{bastion, ${l.difficulty}})`
       : `P(\\text{${l.bastion.label}})`;
-    const terms = pieces.map(pc2 => { const [name, val] = pc2.split(' ').length > 2 ? [pc2.split(' ').slice(0, -1).join(' '), pc2.split(' ').at(-1)] : pc2.split(' '); return `\\underbrace{${val.replace(':', '{:}')}}_{\\text{${name}}}`; });
-    $('#worked').innerHTML = `
+    const ref = C.reference;
+    const tenPhi = 10 * l.phi;
+    el.innerHTML = `
       <h3>Worked example · path ${selLeaf + 1}</h3>
       <p class="note">Path: <b>${pathLabel(l)}</b></p>
       ${math(`\\begin{aligned}
-        P(\\text{path}) &= P(\\text{${l.difficulty}}) \\cdot P(\\text{${l.fortress.key === 'pass' ? '$\\ge$2 rods' : '$<$2 rods'}} \\mid \\text{${l.difficulty}}) \\cdot ${bastFactor} \\cdot P(\\text{perch } ${tt(l.dragon)} \\mid \\text{${l.difficulty}}) \\\\
+        P(\\text{path}) &= P(\\text{${l.difficulty}}) \\cdot P(O = ${tt(l.overworld.time)}) \\cdot P(\\text{${l.fortress.key === 'pass' ? '$\\ge$2 rods' : '$<$2 rods'}} \\mid \\text{${l.difficulty}}) \\\\
+        &\\quad \\cdot ${bastFactor} \\cdot P(S = ${ttS(l.stronghold.time)}) \\cdot P(\\text{perch } ${tt(l.dragon)} \\mid \\text{${l.difficulty}}) \\\\
         &= ${pathCalc(l)} \\\\
-        &= ${l.p.toFixed(6)}
+        &= ${pTeX(l.p)}
       \\end{aligned}`)}
-      ${math(`c = ${terms.join(' + ')} = ${ttS(l.c)}`)}
-      ${math(`T = c + (O + S) \\sim N(${dp(l.c, 3)} + ${model.mu},\\ ${dp(sg)}) = N(${dp(mu, 3)},\\ ${dp(sg)})`)}
-      ${math(`P(k \\mid \\text{path}) = P(a \\le T < b) = P\\!\\left(\\frac{a - ${dp(mu, 3)}}{${dp(sg)}} < Z < \\frac{b - ${dp(mu, 3)}}{${dp(sg)}}\\right)`)}
-      <div class="scroll-x">${table(['Tickets k', 'Finish time', 'Standardized', tex('P(k \\mid \\text{path})'), tex('k \\cdot P')], rows)}</div>
-      ${math(`E[\\text{tickets} \\mid \\text{path}] = \\sum_{k=1}^{10} k \\cdot P(k \\mid \\text{path}) = ${l.eTix.toFixed(4)}`)}`;
+      <p class="note">The travel-time factors come from the ${C.overworld.values}-value normal distributions (z = ${dp(l.overworld.z, 2)} for O and z = ${dp(l.stronghold.z, 2)} for S):</p>
+      ${math(`\\begin{aligned}
+        P(O = ${ttS(l.overworld.time)}) &= ${travelP(l.overworld, last)} = ${sig(l.overworld.p)} \\\\
+        P(S = ${ttS(l.stronghold.time)}) &= ${travelP(l.stronghold, last)} = ${sig(l.stronghold.p)}
+      \\end{aligned}`)}
+      <p class="note">Every time on this path is fixed, so the finish time and the tickets are too:</p>
+      ${math(`T = ${terms.join(' + ')} = ${ttS(l.time)} = ${dp(l.time, 3)}\\text{ min}`)}
+      ${math(`\\begin{aligned}
+        z &= \\frac{T - ${ref.mean}}{${ref.sd}} = \\frac{${dp(l.time, 3)} - ${ref.mean}}{${ref.sd}} = ${dp(l.z, 3)} \\qquad \\Phi(${dp(l.z, 3)}) = ${dp(l.phi, 4)} \\\\
+        \\text{tickets} &= 10 - \\left\\lfloor 10 \\times ${dp(l.phi, 4)} \\right\\rfloor = 10 - \\lfloor ${dp(tenPhi, 3)} \\rfloor = 10 - ${Math.floor(tenPhi)} = ${l.tickets}
+      \\end{aligned}`)}
+      <p class="note">${l.tickets >= good ? `${l.tickets} tickets is a good prize (≥ ${good}).` : `${l.tickets} tickets is not a good prize (a good prize is ${good} or more).`}</p>`;
   }
 
   // ------------------------------------------------------------ probability model
@@ -421,13 +667,15 @@
   function renderModel() {
     const pk = model.pk;
     const E = model.E;
+    const counts = new Array(K + 1).fill(0);
+    model.leaves.forEach(l => { counts[l.tickets]++; });
     const rows = [];
     let sumP = 0, sumKP = 0, sumV = 0;
     for (let k = 1; k <= K; k++) {
       sumP += pk[k]; sumKP += k * pk[k]; sumV += (k - E) ** 2 * pk[k];
-      rows.push([`<b>${k}</b>`, dp(pk[k]), dp(pk.slice(1, k + 1).reduce((a, v) => a + v, 0)), dp(k * pk[k]), dp((k - E) ** 2 * pk[k])]);
+      rows.push([`<b>${k}</b>`, counts[k].toLocaleString(), dp(pk[k]), dp(pk.slice(1, k + 1).reduce((a, v) => a + v, 0)), dp(k * pk[k]), dp((k - E) ** 2 * pk[k])]);
     }
-    rows.push(['<b>Total</b>', `<b>${dp(sumP)}</b>`, '', `<b>E = ${dp(sumKP)}</b>`, `<b>Var = ${dp(sumV)}</b>`]);
+    rows.push(['<b>Total</b>', model.leaves.length.toLocaleString(), `<b>${dp(sumP)}</b>`, '', `<b>E = ${dp(sumKP)}</b>`, `<b>Var = ${dp(sumV)}</b>`]);
 
     const condRows = [];
     for (let k = K; k >= 1; k--) condRows.push([k, ...model.byDiff.map(bd => dp(bd.pk[k]))]);
@@ -437,10 +685,10 @@
 
     $('#model').innerHTML = `
       <h2>PROBABILITY MODEL · TICKETS WON IN ONE GAME</h2>
-      <p>Law of total probability: add up the chance of k tickets over every path, weighted by the chance of that path.</p>
-      ${math(`P(T = k) = \\sum_{\\text{all ${model.leaves.length} paths}} P(\\text{path}) \\cdot P(k \\mid \\text{path})`)}
+      <p>Law of total probability: each path wins a fixed number of tickets, so the chance of k tickets is the sum of P(path) over every path that wins k tickets.</p>
+      ${math(`P(T = k) = \\sum_{\\text{paths that win } k} P(\\text{path}) \\qquad (\\text{all ${model.leaves.length.toLocaleString().replace(/,/g, '{,}')} paths})`)}
       <div class="mini-grid">
-        <div>${table(['Tickets k', tex('P(T = k)'), tex('P(T \\le k)'), tex('k \\cdot P'), tex('(k - \\mu)^2 \\cdot P')], rows)}</div>
+        <div>${table(['Tickets k', 'Paths', tex('P(T = k)'), tex('P(T \\le k)'), tex('k \\cdot P'), tex('(k - \\mu)^2 \\cdot P')], rows)}</div>
         <div>
           <div class="stat-tiles">
             <div><span>E[tickets]</span><b>${dp(E, 3)}</b></div>
@@ -467,9 +715,9 @@
       <p class="note">Hard has the best chance at 10 tickets but also the biggest chance of 1–2; Peaceful has the smallest SD, so it is the most predictable.</p>`;
     const cv = $('#model-chart');
     barChart(cv, [pk.slice(1)], { labels: Array.from({ length: K }, (_, i) => String(i + 1)), colors: [css('--gold')], legend: ['P(T = k)  ·  tickets k on the x-axis'] });
-    $('#model-png').addEventListener('click', () => canvasPNG(cv, `any-odds-model-${strategy}.png`));
-    $('#model-csv').addEventListener('click', () => downloadCSV(`any-odds-model-${strategy}.csv`,
-      Array.from({ length: K }, (_, i) => ({ tickets: i + 1, probability: +pk[i + 1].toFixed(6), ...Object.fromEntries(model.byDiff.map(bd => [`p_given_${D[bd.d].toLowerCase()}`, +bd.pk[i + 1].toFixed(6)])) }))));
+    $('#model-png').addEventListener('click', () => canvasPNG(cv, 'any-odds-model.png'));
+    $('#model-csv').addEventListener('click', () => downloadCSV('any-odds-model.csv',
+      Array.from({ length: K }, (_, i) => ({ tickets: i + 1, paths: counts[i + 1], probability: +pk[i + 1].toFixed(6), ...Object.fromEntries(model.byDiff.map(bd => [`p_given_${D[bd.d].toLowerCase()}`, +bd.pk[i + 1].toFixed(6)])) }))));
   }
 
   // ------------------------------------------------------------ good prize
@@ -508,7 +756,7 @@
     $('#good-k').addEventListener('change', e => {
       good = Number(e.target.value);
       try { localStorage.setItem('anyodds.good', String(good)); } catch (err) { /* ignore */ }
-      renderPaths(); renderGood(); renderData(); renderTwoWay();
+      drawTreeView(); renderPathTable(); renderWorked(); renderGood(); renderData(); renderTwoWay();
     });
   }
 
@@ -518,6 +766,7 @@
     const tix = runs.map(r => r.tickets);
     const n = tix.length;
     const raids = runs.filter(r => r.bastionChoice === 'raid').length;
+    const died = runs.filter(r => r.died === true || r.died === 'true').length;
     const barters = runs.filter(r => r.bastionChoice === 'barter').length;
     const goodCount = tix.filter(t => t >= good).length;
 
@@ -550,8 +799,8 @@
             <h3 style="margin-top:0">Is the difference from theory big?</h3>
             <p class="note">Sample means vary from sample to sample. For n = ${n} plays, the standard deviation of the sample mean is:</p>
             ${math(`\\sigma_{\\bar{x}} = \\frac{\\sigma}{\\sqrt{n}} = \\frac{${dp(model.SD, 3)}}{\\sqrt{${n}}} = ${dp(se, 3)} \\qquad z = \\frac{\\bar{x} - \\mu}{\\sigma_{\\bar{x}}} = \\frac{${dp(m, 3)} - ${dp(model.E, 3)}}{${dp(se, 3)}} = ${dp(z, 2)}`)}
-            <p class="note">${Math.abs(z) < 2 ? 'The sample mean is within about 2 standard errors of the theoretical mean, so the data is consistent with the theory.' : 'The sample mean is more than 2 standard errors from the theoretical mean: worth explaining (small sample, a mix of raid and barter, a mistake in the data?).'}</p>
-            <p class="note">Your data: ${raids} raid${raids === 1 ? '' : 's'}, ${barters} barter${barters === 1 ? '' : 's'}, ${n - raids - barters} with no bastion. The theory column assumes always ${strategy}.</p>
+            <p class="note">${Math.abs(z) < 2 ? 'The sample mean is within about 2 standard errors of the theoretical mean, so the data is consistent with the theory.' : 'The sample mean is more than 2 standard errors from the theoretical mean: worth explaining (a small sample, plays from an older version of the game, a mistake in the data?).'}</p>
+            <p class="note">Your data: ${raids} bastion${raids === 1 ? '' : 's'} raided (${died} death${died === 1 ? '' : 's'}), ${n - raids - barters} with no bastion.${barters ? ` ${barters} play${barters === 1 ? '' : 's'} bartered in an older version of the game, which the theory does not include.` : ''}</p>
           </div>
         </div>
         <canvas id="data-bars" class="chart-canvas"></canvas>
@@ -790,7 +1039,7 @@
 
   // ------------------------------------------------------------ boot
   function renderAll() {
-    model = Theory.compute({ strategy });
+    model = Theory.compute();
     renderRounds();
     renderRandomizers();
     renderTree();
@@ -800,12 +1049,6 @@
     renderData();
     renderTwoWay();
   }
-  $('#strategy').querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
-    strategy = b.dataset.s;
-    $('#strategy').querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === b));
-    selLeaf = 0;
-    renderAll();
-  }));
   const boot = () => renderAll();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(boot); else boot();
 })();
