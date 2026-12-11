@@ -44,8 +44,7 @@
     if (s < 60) return `${sign}${s.toFixed(1)}`;
     return `${sign}${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
   }
-  const TICKET_COLORS = ['#ff5a4e', '#ff7a45', '#ff9a3c', '#ffb938', '#ffd84a', '#d6e04a', '#a8e04e', '#7fdc57', '#5fd86a', '#3fd48a'];
-  const ticketColor = k => TICKET_COLORS[k - 1];
+  const { ticketColor } = Charts;
   const CHART = Sim.ticketChart();
   const ticketAt = t => Sim.ticketsFor(t).tickets;
 

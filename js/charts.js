@@ -51,7 +51,8 @@
         const bh = Math.max(pt.p > 0 ? 2 : 0, snap(pt.p / maxP * (ph - 8)));
         if (bh <= 0) return;
         const side = value === null ? '' : (Math.abs(pt.time - value) < 1e-9 ? 'is-hit' : pt.time < value ? 'is-faster' : 'is-slower');
-        out += `<rect class="bar ${side}" x="${f1(x(pt.time) - bw / 2 + 1)}" y="${base - bh}" width="${f1(Math.max(1, bw - 2))}" height="${bh}"/>`;
+        const c = colorFor ? ` style="--c:${colorFor(pt.time)}"` : '';
+        out += `<rect class="bar ${side}" x="${f1(x(pt.time) - bw / 2 + 1)}" y="${base - bh}" width="${f1(Math.max(1, bw - 2))}" height="${bh}"${c}/>`;
       });
     }
     const peak = 1;
@@ -174,5 +175,9 @@
     return svg(w, h, inner, 'chart-map');
   }
 
-  root.Charts = { normal, binomial, tree, triMap };
+  // One colour per ticket count, red (1) to green (10)
+  const TICKET_COLORS = ['#ff5a4e', '#ff7a45', '#ff9a3c', '#ffb938', '#ffd84a', '#d6e04a', '#a8e04e', '#7fdc57', '#5fd86a', '#3fd48a'];
+  const ticketColor = k => TICKET_COLORS[k - 1];
+
+  root.Charts = { normal, binomial, tree, triMap, ticketColor };
 })(globalThis);
