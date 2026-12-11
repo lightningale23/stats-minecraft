@@ -13,6 +13,7 @@ gold FFD84A / C98F12; Silkscreen labels, JetBrains Mono numbers.
 The fonts are downloaded from Google Fonts into tools/.fonts on the first run.
 """
 import csv
+import math
 import os
 import re
 import urllib.request
@@ -20,7 +21,7 @@ import urllib.request
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from matplotlib import font_manager
+from matplotlib import font_manager, transforms
 from matplotlib.patches import Rectangle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -219,10 +220,128 @@ def summary():
     save(fig, 'wide', '6-summary-statistics.png')
 
 
+# ---------------------------------------------------------------- Part A explainers
+DIFF = [('PEACEFUL', '#63E6E2'), ('EASY', '#6FDC5A'), ('NORMAL', GOLD), ('HARD', '#FF6A5C')]
+AQUA, AQUA_DARK = '#63E6E2', '#2A9D99'
+Phi = lambda z: 0.5 * (1 + math.erf(z / math.sqrt(2)))
+ZS = [-3.25 + 0.25 * i for i in range(27)]
+
+
+def mmss(minutes):
+    s = round(minutes * 60)
+    return f'{s // 60}:{s % 60:02d}'
+
+
+def travel_p(z):
+    """P(z) for the 27-value normal: the area within 0.125 of z; the end values also take the tails."""
+    lo = -math.inf if z == ZS[0] else z - 0.125
+    hi = math.inf if z == ZS[-1] else z + 0.125
+    return Phi(hi) - Phi(lo)
+
+
+def travel_probabilities(size):
+    """Probability of each of the 27 travel-time values, with the normal curve they come from."""
+    w, h = {'wide': (8.4, 2.95), 'side': (3.4, 2.7)}[size]
+    side = size == 'side'
+    fs = 7.5 if side else 10
+    fig = plt.figure(figsize=(w, h))
+    ax = fig.add_axes([0.15 if side else 0.08, 0.3 if side else 0.3, 0.82 if side else 0.9, 0.64 if side else 0.66])
+    examples = {0.0: f'O = 3:00\n{travel_p(0):.5f}', -3.0: f'S = 0:18\n{travel_p(-3):.6f}'}
+    for z in ZS:
+        hit = z in examples
+        ax.add_patch(Rectangle((z - 0.107, 0), 0.214, travel_p(z), facecolor=AQUA if hit else GOLD,
+                               edgecolor=AQUA_DARK if hit else GOLD_DARK, linewidth=0.8, joinstyle='miter', zorder=3))
+    xs = [i / 100 for i in range(-340, 341)]
+    ax.plot(xs, [0.25 * math.exp(-x * x / 2) / math.sqrt(2 * math.pi) for x in xs],
+            color=TEXT, linewidth=1, alpha=0.55, zorder=4)
+    for z, label in examples.items():
+        ax.text(z, travel_p(z) + 0.004, label, ha='center', va='bottom', fontsize=fs - 0.5, color=AQUA,
+                fontweight='bold', linespacing=1.1, zorder=5)
+    ax.set_xlim(-3.5, 3.5)
+    ax.set_ylim(0, 0.13)
+    ax.set_yticks([0, 0.05, 0.10])
+    ax.set_yticklabels(['0', '0.05', '0.10'])
+    ax.tick_params(axis='y', labelsize=fs, length=0, pad=3)
+    ax.yaxis.grid(True, color=GRID, linewidth=0.8, zorder=0)
+    ax.set_ylabel('probability', fontfamily=PIXEL, fontsize=fs, labelpad=4)
+    for s in ('top', 'right', 'left'):
+        ax.spines[s].set_visible(False)
+    # Three label rows under the same tick marks: z, then the overworld and stronghold times it gives
+    ticks = list(range(-3, 4))
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([])
+    ax.tick_params(axis='x', length=3, color=MUTED)
+    base = transforms.blended_transform_factory(ax.transData, ax.transAxes)
+    rows = [('z', lambda z: f'{z:+d}' if z else '0'), ('O', lambda z: mmss(3 + 0.5 * z)), ('S', lambda z: mmss(1.5 + 0.4 * z))]
+    step = fs * 1.45
+    for r, (name, f) in enumerate(rows):
+        tr = transforms.offset_copy(base, fig=fig, y=-(r + 1) * step, units='points')
+        ax.text(-3.55, 0, name, transform=tr, ha='right', va='center', fontsize=fs, fontweight='bold', color=MUTED)
+        for z in ticks:
+            ax.text(z, 0, f(z), transform=tr, ha='center', va='center', fontsize=fs, color=TEXT if r else MUTED)
+    save(fig, size, '7-travel-time-probabilities.png')
+
+
+def bastion_tree():
+    """Probability tree for the bastion: found or not, then survive or die (depends on difficulty)."""
+    fig = plt.figure(figsize=(8.4, 2.3))
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, 8.4)
+    ax.set_ylim(0, 2.3)
+    ax.axis('off')
+
+    def box(x, y, w, h, edge=GRID):  # y is the box's centre
+        ax.add_patch(Rectangle((x, y - h / 2), w, h, facecolor=BG, edgecolor=edge, linewidth=1.4, joinstyle='miter', zorder=3))
+
+    def edge(x0, y0, x1, y1, label):
+        mx = (x0 + x1) / 2
+        ax.plot([x0, mx, mx, x1], [y0, y0, y1, y1], color=MUTED, linewidth=2, solid_joinstyle='miter', zorder=1)
+        ax.text((mx + x1) / 2, y1 + 0.06, label, ha='center', va='bottom', fontsize=10, fontweight='bold', color=TEXT)
+
+    ys = {'survive': 1.94, 'die': 1.16, 'ender': 0.36}
+    yf, yn = (ys['survive'] + ys['die']) / 2, ys['ender']
+    yr = (yf + yn) / 2
+    rx, rw, mxx, mw, lx, lw = 0.1, 1.25, 2.3, 1.5, 4.75, 3.55
+
+    edge(rx + rw, yr, mxx, yf, '0.8')
+    edge(rx + rw, yr, mxx, yn, '0.2')
+    edge(mxx + mw, yf, lx, ys['survive'], '1 − p')
+    edge(mxx + mw, yf, lx, ys['die'], 'p')
+    edge(mxx + mw, yn, lx, ys['ender'], '1')
+
+    box(rx, yr, rw, 0.5, edge=GOLD)
+    ax.text(rx + rw / 2, yr, 'BASTION', ha='center', va='center', fontfamily=PIXEL, fontsize=10, color=GOLD, zorder=4)
+    for y, label, sub in ((yf, 'FOUND', 'raid it'), (yn, 'NOT FOUND', 'hunt endermen')):
+        box(mxx, y, mw, 0.5)
+        ax.text(mxx + 0.12, y + 0.08, label, va='center', fontfamily=PIXEL, fontsize=10, color=TEXT, zorder=4)
+        ax.text(mxx + 0.12, y - 0.12, sub, va='center', fontsize=8, color=MUTED, zorder=4)
+
+    def leaf(y, label, formula, probs, times):
+        box(lx, y, lw, 0.66)
+        top = y + 0.33
+        ax.text(lx + 0.12, top - 0.15, label, va='center', fontfamily=PIXEL, fontsize=10, color=TEXT, zorder=4)
+        ax.text(lx + lw - 0.12, top - 0.15, formula, ha='right', va='center', fontsize=9, color=MUTED, zorder=4)
+        ax.text(lx + 0.12, top - 0.37, 'P', va='center', fontfamily=PIXEL, fontsize=8, color=MUTED, zorder=4)
+        ax.text(lx + 0.12, top - 0.54, 'TIME', va='center', fontfamily=PIXEL, fontsize=8, color=MUTED, zorder=4)
+        for i, (_, c) in enumerate(DIFF):
+            cx = lx + 0.95 + i * 0.7
+            ax.text(cx, top - 0.37, probs[i], ha='center', va='center', fontsize=10, fontweight='bold', color=c, zorder=4)
+            ax.text(cx, top - 0.54, times[i], ha='center', va='center', fontsize=9, color=c, zorder=4)
+
+    b = 1.0  # base bastion time, paid on every path
+    leaf(ys['survive'], 'SURVIVE', 'P = 0.8 × (1 − p)', [f'{0.8 * (1 - p):.2f}' for p in (0.1, 0.2, 0.3, 0.4)], ['+' + mmss(b)] * 4)
+    leaf(ys['die'], 'DIE', 'P = 0.8 × p', [f'{0.8 * p:.2f}' for p in (0.1, 0.2, 0.3, 0.4)], ['+' + mmss(b + d) for d in (3, 4, 5, 6)])
+    leaf(ys['ender'], 'ENDERMEN', 'P = 0.2 × 1', ['0.20'] * 4, ['+' + mmss(b + 1.5)] * 4)
+    save(fig, 'tree', '8-bastion-tree.png')
+
+
 if __name__ == '__main__':
     for size in SIZES:
         for draw in (histogram, dotplot, boxplot, box_and_dots):
             draw(size)
     stemplot()
     summary()
+    for size in ('wide', 'side'):
+        travel_probabilities(size)
+    bastion_tree()
     print(f'n={n} mean={mean:.3f} sd={sd:.3f} five={mn},{q1},{med},{q3},{mx} -> {OUT}')
